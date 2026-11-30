@@ -14,7 +14,11 @@ These formats are internal to each CLI and can change between versions: unknown 
 change shows up as missing events, never as a failed call or a crashed console.
 
 Event: {"at": ISO-8601 UTC or None, "kind": "tool" | "say" | "think" | "done", "name": str, "detail": str,
-        "error": bool}. Text is clipped; prompts and file contents are never copied into an event.
+        "error": bool}. Text is clipped; prompts are never copied into an event. A shell command (tool) also carries
+        what came of it when the CLI recorded that: "output" (its last lines, clipped), "exit" (exit code), "secs",
+        "running" (started, no result yet) and "refused" (Tribunal's command guard stopped it, core/agent_guard.py).
+        The output is what the command printed, so it can hold a file's text when the command printed one; the page
+        that shows it answers local requests only.
 """
 import json
 import os
@@ -86,6 +90,49 @@ def _event(at: Optional[str], kind: str, name: str = "", detail: str = "", error
     return {"at": at, "kind": kind, "name": _short(name, 40), "detail": detail, "error": bool(error)}
 
 
+OUTPUT_LINES = 30
+OUTPUT_CHARS = 2000
+
+
+def _tail(text: Any) -> str:
+    """The end of what a command printed: the last lines are where results and errors are."""
+    lines = str(text or "").replace("\r\n", "\n").replace("\r", "\n").rstrip("\n").split("\n")
+    out = "\n".join(lines[-OUTPUT_LINES:])
+    return out if len(out) <= OUTPUT_CHARS else "…" + out[-(OUTPUT_CHARS - 1):]
+
+
+_REFUSAL = re.compile(r"^\[Tribunal\] .*\b(?:was )?NOT run", re.M)
+
+
+def _refused(text: Any) -> bool:
+    """Tribunal's command guard said so (its message starts a line). A command that only printed those words, such
+    as `grep` over Tribunal's own code, is not refused."""
+    return bool(_REFUSAL.search(str(text or "")))
+
+
+def _settle(event: Dict[str, Any], output: Any = None, exit_code: Any = None, secs: Any = None, error: Optional[bool] = None) -> None:
+    """What came of a command, put on its event."""
+    event["running"] = False
+    if output is not None:
+        event["output"] = _tail(output)
+        event["refused"] = _refused(output)
+    try:
+        event["exit"] = int(exit_code) if exit_code is not None and str(exit_code) != "" else None
+    except (TypeError, ValueError):
+        event["exit"] = None
+    if event.get("exit") == 126 and event.get("refused") is None:
+        event["refused"] = True
+    if secs is not None:
+        try:
+            event["secs"] = round(float(secs), 2)
+        except (TypeError, ValueError):
+            pass
+    if error is not None:
+        event["error"] = bool(error) or bool(event.get("refused"))
+    elif event.get("exit") not in (0, None) or event.get("refused"):
+        event["error"] = True
+
+
 def _json_lines(path: Path):
     try:
         if path.stat().st_size > MAX_FILE_BYTES:
@@ -138,8 +185,20 @@ def summarize_agy_line(line: str, cwd: Optional[str] = None) -> Optional[Dict[st
         target = next((params[k] for k in ("Path", "AbsolutePath", "TargetFile", "CommandLine", "Query", "Url")
                        if params.get(k)), None)
         is_path = isinstance(target, str) and (target.startswith("/") or target.startswith("file://"))
-        return _event(now, "tool", step.get("tool_name") or info.get("name") or "tool",
-                      _short(_rel(target, cwd)) if is_path else _tidy(target, cwd))
+        event = _event(now, "tool", step.get("tool_name") or info.get("name") or "tool",
+                       _short(_rel(target, cwd)) if is_path else _tidy(target, cwd))
+        if params.get("CommandLine") and step.get("step_index") is not None:     # shell commands only
+            event.update(step=step.get("step_index"), running=True)
+        return event
+    if (step.get("step_type") == "tool" and step.get("state") == "DONE" and step.get("step_index") is not None
+            and (step.get("tool_name") == "run_command" or ((step.get("tool_info") or {}).get("parameters") or {}).get("CommandLine"))):
+        # the result of a shell command only: other tools' output (a file shown, a page read) is never kept
+        info = step.get("tool_info") or {}
+        text = str(info.get("output") or "")
+        code = re.search(r"exited with code (-?\d+)", text)
+        body = text.split("Command output:", 1)[1] if "Command output:" in text else text
+        return {"at": now, "kind": "tool_done", "step": step.get("step_index"), "output": _tail(body.strip("\n")),
+                "exit": int(code.group(1)) if code else None, "secs": step.get("duration_seconds")}
     if step.get("step_type") == "agent_response" and step.get("state") == "DONE" and step.get("usage"):
         return _event(now, "think")
     return None
@@ -216,16 +275,24 @@ def claude_events(session_id: Optional[str], cwd: Optional[str] = None) -> Optio
             kind = block.get("type")
             if record.get("type") == "assistant" and kind == "tool_use":
                 event = _event(at, "tool", block.get("name") or "tool", _claude_tool_detail(block.get("input"), cwd))
+                if event["name"] == "Bash":                # shell commands only: they are what 「지금」 follows
+                    event["running"] = True
                 by_tool_id[str(block.get("id"))] = event
                 events.append(event)
             elif record.get("type") == "assistant" and kind == "text" and str(block.get("text") or "").strip():
                 events.append(_event(at, "say", "", _short(block.get("text"), SAY_CHARS)))
             elif record.get("type") == "assistant" and kind == "thinking":
                 events.append(_event(at, "think"))
-            elif record.get("type") == "user" and kind == "tool_result" and block.get("is_error"):
+            elif record.get("type") == "user" and kind == "tool_result":
                 event = by_tool_id.get(str(block.get("tool_use_id")))
                 if event:
-                    event["error"] = True
+                    content = block.get("content")
+                    if isinstance(content, list):
+                        content = "\n".join(str(c.get("text") or "") for c in content if isinstance(c, dict))
+                    if event["name"] == "Bash":
+                        _settle(event, content, error=bool(block.get("is_error")))
+                    elif block.get("is_error"):
+                        event["error"] = True
     return events
 
 
@@ -306,10 +373,28 @@ def find_codex_rollout(cwd: Optional[str], started_at: Optional[str], ended_at: 
     return best[1] if best else None
 
 
+_CODEX_CMD = re.compile(r'\bcmd\s*:\s*"((?:[^"\\]|\\.)*)"')
+
+
 def codex_events(path: Path, cwd: Optional[str] = None) -> List[Dict[str, Any]]:
     events: List[Dict[str, Any]] = []
+    pending: Dict[str, Dict[str, Any]] = {}             # call_id -> a command that started and has no output yet
     for record in _json_lines(path):
         payload = record.get("payload")
+        if record.get("type") == "response_item" and isinstance(payload, dict):
+            # The start of a command is only in the model's own tool call; it shows as running until its result.
+            if payload.get("type") == "custom_tool_call" and payload.get("name") == "exec":
+                found = _CODEX_CMD.search(str(payload.get("input") or ""))
+                if found:
+                    try:
+                        command = json.loads('"' + found.group(1) + '"')
+                    except ValueError:
+                        command = found.group(1)
+                    event = _event(record.get("timestamp"), "tool", "exec", _tidy(command, cwd))
+                    event["running"] = True
+                    pending[str(payload.get("call_id"))] = event
+                    events.append(event)
+            continue
         if record.get("type") != "event_msg" or not isinstance(payload, dict):
             continue
         at = record.get("timestamp")
@@ -326,7 +411,18 @@ def codex_events(path: Path, cwd: Optional[str] = None) -> List[Dict[str, Any]]:
             if not command:
                 raw = item.get("command")
                 command = raw[-1] if isinstance(raw, list) and raw else raw
-            events.append(_event(at, "tool", "exec", _tidy(command, cwd), error=item.get("exit_code") not in (0, None)))
+            event = _event(at, "tool", "exec", _tidy(command, cwd))
+            # its "running" placeholder, if one was shown (matched by the command: a long command yields its first
+            # output before it ends, so the tool call's own output does not mean it finished)
+            for key, started in list(pending.items()):
+                if started["detail"] == event["detail"]:
+                    pending.pop(key)
+                    events[:] = [x for x in events if x is not started]
+                    break
+            took = item.get("duration")
+            secs = (took.get("secs", 0) + took.get("nanos", 0) / 1e9) if isinstance(took, dict) else took
+            _settle(event, item.get("aggregated_output") or "", item.get("exit_code"), secs)
+            events.append(event)
         elif kind == "AgentMessage":
             parts = item.get("content") if isinstance(item.get("content"), list) else []
             text = " ".join(str(p.get("text") or "") for p in parts if isinstance(p, dict))
@@ -344,7 +440,16 @@ def agy_events(row_id: int) -> Optional[List[Dict[str, Any]]]:
     path = _trace_dir() / f"{int(row_id)}.ndjson"
     if not path.exists():
         return None
-    return [e for e in _json_lines(path) if e.get("kind")]
+    events: List[Dict[str, Any]] = []
+    for e in _json_lines(path):
+        if e.get("kind") == "tool_done":                # what came of the command started at that step
+            started = next((x for x in reversed(events) if x.get("kind") == "tool" and e.get("step") is not None
+                            and x.get("step") == e.get("step")), None)
+            if started is not None:
+                _settle(started, e.get("output"), e.get("exit"), e.get("secs"))
+        elif e.get("kind"):
+            events.append(e)
+    return events
 
 
 # ------------------------------------------------------------------ one call, for the console
@@ -383,6 +488,11 @@ def activity(row_id: int) -> Dict[str, Any]:
         events = None                               # never let a strange record break the console
     found = events is not None
     events = events or []
+    if row["status"] != "RUNNING":
+        for e in events:
+            if e.get("running"):
+                e["running"] = False                     # the call ended (or was stopped) before this one's result
+                e["unknown"] = True
     # How long since the CLI last showed a sign of life (a fact, not a verdict: long thinking is quiet too).
     # Without the CLI's record we do not know, and say nothing.
     quiet = None

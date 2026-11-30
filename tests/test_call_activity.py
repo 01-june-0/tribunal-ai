@@ -108,7 +108,10 @@ def test_codex_events(tmp_path, monkeypatch):
     events = ca.codex_events(path, cwd)
     assert [(e["kind"], e["detail"], e["error"]) for e in events] == [
         ("think", "", False), ("tool", "cat a.py", False), ("tool", "false", True), ("say", "looks fine", False), ("done", "", False)]
-    assert "SECRET" not in json.dumps(events) and "FILE BODY" not in json.dumps(events)
+    assert "SECRET" not in json.dumps(events)                                     # the prompt is never copied
+    # Since 2026-11-30 (user's choice) a shell command carries what it printed, its exit code and its time: that is
+    # the command's own output, shown on this machine's console only.
+    assert (events[1]["output"], events[1]["exit"], events[2]["exit"], events[2]["running"]) == ("FILE BODY", 0, 1, False)
 
 
 # ---------------------------------------------------------------- Antigravity stream
@@ -119,7 +122,7 @@ def test_summarize_agy_line():
     event = ca.summarize_agy_line(json.dumps(tool), cwd)
     assert (event["kind"], event["name"], event["detail"]) == ("tool", "write_file", "src/a.py")
     tool["step_update"]["state"] = "DONE"
-    assert ca.summarize_agy_line(json.dumps(tool), cwd) is None                # one line per tool, not two
+    assert ca.summarize_agy_line(json.dumps(tool), cwd) is None                # one line per tool; a file tool's result is not kept
     ok = ca.summarize_agy_line(json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": "BODY"}}))
     bad = ca.summarize_agy_line(json.dumps({"event": "result", "result": {"status": "ERROR"}}))
     assert (ok["kind"], ok["error"], bad["error"]) == ("done", False, True) and "BODY" not in json.dumps(ok)
@@ -289,3 +292,79 @@ def test_paths_are_shortened_with_either_separator():
     assert ca._rel("C:\\work\\proj\\src\\a.py", "C:\\work\\proj") == "src\\a.py"
     assert ca._rel("C:\\work\\project-other/a.py", "C:\\work\\proj") == "C:\\work\\project-other/a.py"   # not a prefix match
     assert ca._tidy("cat C:\\work\\proj/a.py && ls C:\\work\\proj", "C:\\work\\proj") == "cat a.py && ls ."
+
+
+def test_command_results_running_and_refused_commands(tmp_path, monkeypatch):
+    """2026-11-30: 「지금」 and the call record show what came of each shell command."""
+    cwd = str(tmp_path / "wt")
+    # Antigravity: the DONE step's output and exit code land on the command started at that step
+    monkeypatch.setattr(ca, "_trace_dir", lambda: tmp_path / "traces")
+    (tmp_path / "traces").mkdir()
+    active = {"event": "step_update", "step_update": {"state": "ACTIVE", "step_type": "tool", "tool_name": "run_command", "step_index": 2,
+                                                      "tool_info": {"parameters": {"CommandLine": "ls /nope"}}}}
+    done = {"event": "step_update", "step_update": {"state": "DONE", "step_type": "tool", "tool_name": "run_command", "step_index": 2,
+                                                    "duration_seconds": 0.3, "tool_info": {"output": "Command exited with code 1.\n\nCommand output:\nls: /nope: No such file\r\n"}}}
+    with open(tmp_path / "traces" / "7.ndjson", "w") as fh:
+        for line in (active, done):
+            fh.write(json.dumps(ca.summarize_agy_line(json.dumps(line), cwd)) + "\n")
+    ev = ca.agy_events(7)
+    assert len(ev) == 1 and (ev[0]["exit"], ev[0]["error"], ev[0]["running"], ev[0]["output"]) == (1, True, False, "ls: /nope: No such file")
+    # a command Tribunal's guard refused is marked as such, not as an ordinary failure
+    e = ca._event(None, "tool", "Bash", "brew install x")
+    ca._settle(e, "[Tribunal] `brew install x` was NOT run: it needs the user's approval (system_install).", error=True)
+    assert e["refused"] and e["error"]
+    assert ca._tail("\n".join(str(i) for i in range(100))).splitlines()[0] == "70"     # the last lines are kept
+
+
+def test_claude_bash_results_and_unfinished_commands(tmp_path, monkeypatch):
+    """critic (2026-11-30): the Claude Bash path had no test; a command with no result when the call ended showed ✓."""
+    monkeypatch.setattr(ca, "_claude_projects_dir", lambda: tmp_path / "projects")
+    folder = tmp_path / "projects" / "-p"
+    folder.mkdir(parents=True)
+    lines = [
+        {"type": "assistant", "timestamp": "2026-01-01T00:00:01Z", "message": {"content": [
+            {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "pytest -q"}},
+            {"type": "tool_use", "id": "b2", "name": "Bash", "input": {"command": "brew install x"}},
+            {"type": "tool_use", "id": "b3", "name": "Bash", "input": {"command": "sleep 999"}},
+            {"type": "tool_use", "id": "r1", "name": "Read", "input": {"file_path": "/p/a.py"}}]}},
+        {"type": "user", "timestamp": "2026-01-01T00:00:02Z", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "b1", "content": [{"type": "text", "text": "9 passed"}]},
+            {"type": "tool_result", "tool_use_id": "b2", "is_error": True,
+             "content": "PreToolUse:Bash hook error: [x]: [Tribunal] `brew install x` was NOT run: it needs the user's approval"},
+            {"type": "tool_result", "tool_use_id": "r1", "content": "FILE BODY"}]}},
+    ]
+    (folder / f"{SID}.jsonl").write_text("\n".join(json.dumps(l) for l in lines) + "\n")
+    ev = ca.claude_events(SID, "/p")
+    bash = [e for e in ev if e["name"] == "Bash"]
+    assert (bash[0]["output"], bash[0]["error"], bash[0]["running"]) == ("9 passed", False, False)
+    assert not bash[1]["refused"]                                  # the guard's words were not at the start of a line here
+    assert bash[2]["running"] is True and "running" not in [e for e in ev if e["name"] == "Read"][0]
+    assert "FILE BODY" not in json.dumps(ev)                       # a file a tool read is not copied
+    assert ca._refused("[Tribunal] `brew install x` was NOT run: needs approval") and not ca._refused("grep: '[Tribunal] … NOT run'")
+
+
+def test_a_long_codex_command_stays_running_until_its_result(tmp_path):
+    """critic: a long command yields output before it ends, so its 'running' line must last until the result."""
+    cwd = str(tmp_path)
+    def call(cid, cmd):
+        return {"timestamp": "2026-03-01T10:00:01Z", "type": "response_item", "payload": {"type": "custom_tool_call", "name": "exec", "call_id": cid,
+                "input": 'const r = await tools.exec_command({cmd:"' + cmd + '",yield_time_ms:10000})'}}
+    out = {"timestamp": "2026-03-01T10:00:02Z", "type": "response_item", "payload": {"type": "custom_tool_call_output", "call_id": "c1", "output": "yielded"}}
+    done = {"timestamp": "2026-03-01T10:00:09Z", "type": "event_msg", "payload": {"type": "item_completed", "item": {
+        "type": "CommandExecution", "command": "npm install", "exit_code": 0, "aggregated_output": "added 61 packages", "duration": {"secs": 7, "nanos": 0}}}}
+    path = _rollout(tmp_path, "rollout-b.jsonl", cwd, "2026-03-01T10:00:00Z", [call("c1", "npm install"), out])
+    ev = [e for e in ca.codex_events(path, cwd) if e["kind"] == "tool"]
+    assert len(ev) == 1 and ev[0]["running"] and ev[0]["detail"] == "npm install"     # still running after its first output
+    path = _rollout(tmp_path, "rollout-c.jsonl", cwd, "2026-03-01T10:00:00Z", [call("c1", "npm install"), out, done])
+    ev = [e for e in ca.codex_events(path, cwd) if e["kind"] == "tool"]
+    assert len(ev) == 1 and (ev[0]["running"], ev[0]["exit"], ev[0]["secs"]) == (False, 0, 7.0)
+
+
+def test_antigravity_keeps_results_of_shell_commands_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(ca, "_trace_dir", lambda: tmp_path)
+    view = {"event": "step_update", "step_update": {"state": "DONE", "step_type": "tool", "tool_name": "view_file", "step_index": 3,
+                                                    "tool_info": {"parameters": {"AbsolutePath": "/p/a.py"}, "output": "FILE BODY"}}}
+    assert ca.summarize_agy_line(json.dumps(view)) is None
+    nostep = {"event": "step_update", "step_update": {"state": "DONE", "step_type": "tool", "tool_name": "run_command",
+                                                      "tool_info": {"output": "Command exited with code 0."}}}
+    assert ca.summarize_agy_line(json.dumps(nostep)) is None

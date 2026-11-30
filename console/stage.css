@@ -709,3 +709,16 @@ body.fresh-open #topbar{z-index:7}   /* the open 「새로 시작」 menu stays 
 #np-dialog .np-actions button{height:34px;padding:0 14px;border-radius:8px;border:1px solid var(--line2);background:rgba(255,255,255,.06);color:var(--text);font:inherit;font-size:var(--fs-sm);cursor:pointer}
 #np-dialog .np-actions button.primary{background:#6aa5ff;border-color:#6aa5ff;color:#06101c;font-weight:700}
 #np-dialog .np-actions button:disabled{opacity:.6;cursor:default}
+
+/* the Maker's commands: 「지금」 and the call record (core/call_activity.py) */
+#now-steps{display:grid;gap:6px;margin:2px 0 4px;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.03);font-size:var(--fs-sm);pointer-events:auto}
+#now-steps[hidden]{display:none}
+#now-steps small{color:var(--muted)}
+#now-steps code{font:500 12px/1.5 var(--mono,ui-monospace,monospace);color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+#now-steps pre,.step-out pre{margin:4px 0 0;padding:6px 8px;border-radius:8px;background:rgba(0,0,0,.35);color:var(--muted);font:12px/1.45 var(--mono,ui-monospace,monospace);white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto}
+#now-steps .step-list{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+#now-steps .step-list li{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:6px;align-items:center}
+#now-steps .mark{text-align:center}
+#now-steps li.ok .mark{color:var(--ok)}#now-steps li.off .mark{color:var(--muted)}#now-steps li.bad .mark{color:#ff8a8a}#now-steps li.refused .mark{color:var(--warn)}
+.step-out{grid-column:1/-1;margin-top:2px}
+.step-out summary{cursor:pointer;color:var(--muted);font-size:var(--fs-sm)}

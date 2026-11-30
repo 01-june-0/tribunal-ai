@@ -97,6 +97,15 @@ class Demo:
         path.write_text(json.dumps(first) + "\n" if provider == CODEX else "", encoding="utf-8")
         return {"row": row, "provider": provider, "path": path, "n": 0}
 
+    @staticmethod
+    def fake_output(command, failed):
+        """What an invented command printed (the stage shows the end of it, core/call_activity.py)."""
+        if "pytest" in command or "test" in command:
+            return "FAILED tests/test_core.py::test_edge - AssertionError\n1 failed, 8 passed in 0.42s" if failed else "9 passed in 0.38s"
+        if "install" in command:
+            return "added 61 packages in 4s\n8 packages are looking for funding" if "npm" in command else "Successfully installed requests-2.32.3"
+        return "error: exited with code 1" if failed else "done"
+
     def add_event(self, call, event, at):
         kind, name, detail, failed = event
         call["n"] += 1
@@ -108,14 +117,16 @@ class Demo:
                 ident = f"t{call['n']}"
                 lines.append({"type": "assistant", "timestamp": stamp, "message": {"content": [
                     {"type": "tool_use", "id": ident, "name": name, "input": {key: value}}]}})
-                if failed:
+                if failed or name == "Bash":
                     lines.append({"type": "user", "timestamp": stamp, "message": {"content": [
-                        {"type": "tool_result", "tool_use_id": ident, "is_error": True}]}})
+                        {"type": "tool_result", "tool_use_id": ident, "is_error": bool(failed),
+                         **({"content": self.fake_output(detail, failed)} if name == "Bash" else {})}]}})
             else:
                 block = {"type": "text", "text": detail} if kind == "say" else {"type": "thinking", "thinking": ""}
                 lines.append({"type": "assistant", "timestamp": stamp, "message": {"content": [block]}})
         elif call["provider"] == CODEX:
-            item = ({"type": "CommandExecution", "command": ["/bin/sh", "-lc", detail], "exit_code": 1 if failed else 0} if kind == "tool"
+            item = ({"type": "CommandExecution", "command": ["/bin/sh", "-lc", detail], "exit_code": 1 if failed else 0,
+                     "aggregated_output": self.fake_output(detail, failed), "duration": {"secs": 1, "nanos": 400_000_000}} if kind == "tool"
                     else {"type": "AgentMessage", "content": [{"type": "Text", "text": detail}]} if kind == "say" else {"type": "Reasoning"})
             lines.append({"timestamp": stamp, "type": "event_msg", "payload": {"type": "item_completed", "item": item}})
         else:

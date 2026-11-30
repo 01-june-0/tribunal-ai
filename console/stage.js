@@ -596,14 +596,43 @@ const CALL_STATUS={RUNNING:T('진행 중'),OK:T('완료'),ERROR:T('실패'),FAIL
 const QUIET_SHOW=60,QUIET_WARN=120;   // seconds without a new event before it is mentioned / highlighted (the runner stops a silent CLI on its own)
 let liveCall=null,openKey=null,openData=null,callFilter='all',callBusy=false,callOpener=null,callRetry=0;
 function eventText(e){return e.kind==='tool'?[e.name,e.detail]:e.kind==='say'?[T('말'),e.detail]:e.kind==='think'?[T('생각'),'']:[T('응답 끝'),e.detail];}
+// What came of each shell command (core/call_activity.py): running, done, failed with its code, or stopped by
+// Tribunal's command guard. Only commands the CLI's record gave a result for carry these fields.
+function stepMark(e){
+  if(e.kind!=='tool'||!('running' in e))return null;
+  return e.running?['▶','run',T('실행 중')]:e.unknown?['?','off',T('결과 없음 · 호출이 먼저 끝남')]:e.refused?['⛔','refused',T('Tribunal이 막음 · 승인 필요')]
+    :e.error?['✗','bad',e.exit!=null?T('실패 · 코드 {0}',e.exit):T('실패')]:['✓','ok',T('완료')];
+}
+function stepMeta(e){const m=stepMark(e);return m?[m[2],e.secs!=null?span1(e.secs):''].filter(Boolean).join(' · '):'';}
+function stepOutput(e,open){            // the end of what the command printed, as text
+  if(!e.output)return null;
+  const d=el('details','','step-out');if(open)d.open=true;d.append(el('summary',T('출력 보기')),el('pre',e.output));return d;
+}
+function paintSteps(){                  // 「지금」: the command running now and the ones just finished (the Maker's step)
+  const box=$('now-steps'),d=liveCall,ev=d&&d.found?d.events.filter(e=>stepMark(e)):[];
+  if(!ev.length){box.hidden=true;box.replaceChildren();delete box.dataset.sig;return;}
+  const cur=ev[ev.length-1],done=(cur.running?ev.slice(0,-1):ev).slice(-3).reverse();
+  const sig=JSON.stringify([d.id,ev.length,cur.running,cur.output,done.map(e=>[e.detail,e.error,e.refused,e.exit,e.secs,e.unknown])]);
+  box.hidden=false;if(box.dataset.sig===sig)return;box.dataset.sig=sig;
+  const parts=[];
+  if(cur.running){const now=el('div','','step-now');now.append(el('small',T('실행 중인 명령')),el('code','▶ '+cur.detail));
+    const lines=(cur.output||'').split('\n').filter(Boolean).slice(-3);if(lines.length)now.append(el('pre',lines.join('\n')));parts.push(now);}
+  if(done.length){const list=el('ul','','step-list');list.setAttribute('aria-label',T('방금 끝난 명령'));
+    for(const e of done){const [mark,cls]=stepMark(e),li=el('li','',cls);li.append(el('span',mark,'mark'),el('code',e.detail),el('small',stepMeta(e)));list.append(li);}
+    parts.push(el('small',cur.running?T('방금 끝난 명령'):T('최근 명령')),list);
+    const tail=(done[0].output||'').split('\n').filter(Boolean).slice(-3);      // the end of what the newest one printed
+    if(!cur.running&&tail.length)parts.push(el('pre',tail.join('\n')));}
+  box.replaceChildren(...parts);
+}
 function paintDoing(){
   const b=$('now-doing'),d=liveCall,ev=d&&d.found?d.events.filter(e=>e.kind!=='done'):[];
-  if(!d){b.hidden=true;return;}
+  if(!d){b.hidden=true;paintSteps();return;}
   b.hidden=false;const last=ev[ev.length-1],[name,detail]=last?eventText(last):['',''];
   b.children[1].textContent=last?name+(detail?' · '+detail:''):(d.found?T('아직 도구를 쓰지 않았습니다'):T('활동 기록을 기다리는 중'));
   const quiet=d.quiet_sec||0;
   b.children[2].textContent=[d.found?T('도구 {0}회',d.tools)+(d.errors?T(' · 오류 {0}건',d.errors):''):'',quiet>=QUIET_SHOW?T('{0}째 새 활동 없음',span(quiet)):''].filter(Boolean).join(' · ');
   b.classList.toggle('bad',!!(last&&last.error));b.classList.toggle('quiet',quiet>=QUIET_WARN);
+  paintSteps();
 }
 // ------------------------------------------------------------------ the record: AI calls, Tribunal's own steps, my decisions (/ops/record)
 // One list by time. Every line opens the same panel; what it shows comes from records that exist, and a value
@@ -767,9 +796,12 @@ function paintRecord(){
   if(ai){
     const shown=(d.events||[]).filter(e=>callFilter==='all'||(callFilter==='tool'?e.kind==='tool':e.error));
     const evSig=JSON.stringify([callFilter,shown.length,shown.length?shown[shown.length-1]:0]);
-    if(list.dataset.sig!==evSig){list.dataset.sig=evSig;list.replaceChildren(...shown.map(e=>{const li=el('li','',e.kind+(e.error?' bad':'')),[name,detail]=eventText(e);
-      li.append(el('time',e.at?hms(utc(e.at)):''),el('b',name),el('span',detail||''));
-      if(e.error)li.append(el('em',T('오류')));return li;}));}
+    if(list.dataset.sig!==evSig){const opened=[...list.querySelectorAll('details[open]')].map(x=>x.dataset.k);list.dataset.sig=evSig;
+      list.replaceChildren(...shown.map((e,i)=>{const mark=stepMark(e),li=el('li','',e.kind+(e.error?' bad':'')+(mark?' '+mark[1]:'')),[name,detail]=eventText(e);
+      li.append(el('time',e.at?hms(utc(e.at)):''),el('b',mark?mark[0]+' '+name:name),el('span',detail||''));
+      if(mark)li.append(el('em',stepMeta(e)));else if(e.error)li.append(el('em',T('오류')));
+      const k=(e.at||'')+'|'+e.name+'|'+e.detail,out=stepOutput(e,opened.includes(k));if(out){out.dataset.k=k;li.append(out);}   // kept open by what it is, not where
+      return li;}));}
     note=!d.found?(d.status==='RUNNING'?T('CLI가 아직 기록을 남기지 않았습니다. 곧 다시 확인합니다.'):T('이 호출의 내부 기록을 찾지 못했습니다. 이 기능이 생기기 전의 호출이거나, CLI가 기록을 남기지 않았거나, 기록 형식이 바뀐 경우입니다.'))
       :!shown.length?(callFilter==='error'?T('오류가 난 도구 호출이 없습니다.'):callFilter==='tool'?T('도구를 쓰지 않은 호출입니다.'):T('기록된 활동이 없습니다.'))
       :d.total>d.events.length?T('최근 {0}건만 표시합니다 (전체 {1}건).',d.events.length,d.total):'';

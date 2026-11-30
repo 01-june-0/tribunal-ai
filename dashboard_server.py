@@ -3109,9 +3109,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
             try:
                 from core import call_activity
                 live = call_activity.activity(int(q.get('id', ['0'])[0][:12]))
-                for ev in live.get("events") or []:          # the live strip shows one line; the full words are in /ops/record
+                events = live.get("events") or []
+                keep = {id(e) for e in [e for e in events if e.get("kind") == "tool"][-6:]}
+                for ev in events:          # the live strip shows one line; the full words are in /ops/record
                     if len(ev.get("detail") or "") > call_activity.DETAIL_CHARS:
                         ev["detail"] = ev["detail"][:call_activity.DETAIL_CHARS - 1] + "…"
+                    if "output" in ev and id(ev) not in keep:
+                        ev["output"] = ""                    # the newest commands' output only: this is polled every few seconds
                 self._send_json(live)
             except ValueError:
                 self._send_json({"error": "id must be a number"}, 400)
@@ -3124,7 +3128,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
             q = urllib.parse.parse_qs(parsed.query)
             try:
                 from core import work_log
-                self._send_json(work_log.detail(q.get('key', [''])[0][:20]))
+                detail = work_log.detail(q.get('key', [''])[0][:20])
+                tools = [e for e in (detail.get("events") or []) if isinstance(e, dict) and e.get("kind") == "tool"] if isinstance(detail, dict) else []
+                for e in tools[:-20]:                        # polled every few seconds: the newest commands' output only
+                    if e.get("output"):
+                        e["output"] = ""
+                self._send_json(detail)
             except ValueError:
                 self._send_json({"error": "unknown record key"}, 400)
             except Exception as e:
