@@ -338,3 +338,14 @@ def test_the_result_card_has_its_own_run_button():
     assert "if(ms.deliverableRun)row.append(runButton(ms));" in JS and "row.append(apply,more,drop)" in JS   # waiting: first
     # 「이어서 고치기」 only where the next request really starts (critic, 2026-11-30)
     assert "function followsOn(m,ms,state){const c=m.continueFrom;return c?c.mission_id===ms.id:state==='applied';}" in JS
+
+
+def test_the_apply_switch_sits_under_the_input_and_saves_with_the_token():
+    """「결과 적용」 (A안, 2026-11-30): three choices under the message box, read from /ops/apply, saved with the token."""
+    html = (CONSOLE / "index.html").read_text(encoding="utf-8")
+    js = (CONSOLE / "stage.js").read_text(encoding="utf-8")
+    assert html.index('id="chat-form"') < html.index('id="apply-switch"') < html.index("</footer>")
+    for v in ("on_pass", "on_done", "off"):
+        assert f'data-v="{v}"' in html
+    assert "getJSON('/ops/apply')" in js and "fetch('/ops/apply',{method:'POST'" in js and "'X-Tribunal-Token':roleToken" in js
+    assert "every(pollRoles,8000);\n  pollApply();" in js

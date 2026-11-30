@@ -586,6 +586,28 @@ $('continue-cut').onclick=async()=>{
   catch(e){notice(T('요청 실패 · ')+e.message);}
   finally{b.disabled=false;await pollActivity();}
 };
+// 「결과 적용」 under the input box: when a finished result goes into the project on its own (core/apply_setting.py).
+// A task keeps the choice it started with, so a change applies from the next task on.
+function applyButtons(){return [...$('apply-switch').querySelectorAll('button')];}
+function paintApply(v){for(const b of applyButtons()){const on=b.dataset.v===v;b.setAttribute('aria-checked',String(on));b.tabIndex=on?0:-1;}}
+async function pollApply(){try{const r=await getJSON('/ops/apply');if(!applyBusy)paintApply(r.auto_apply);}catch(e){/* keep what is shown */}}
+let applyBusy=false;
+async function chooseApply(b){
+  if(applyBusy||b.getAttribute('aria-checked')==='true')return;
+  applyBusy=true;$('apply-switch').setAttribute('aria-busy','true');
+  try{if(!roleToken)await pollRoles();
+    const res=await fetch('/ops/apply',{method:'POST',headers:{'Content-Type':'application/json','X-Tribunal-Token':roleToken},body:JSON.stringify({auto_apply:b.dataset.v})}),out=await res.json();
+    if(!res.ok)throw Error(out.error||T('저장 실패'));paintApply(out.auto_apply);
+    notice({on_pass:T('다음 작업부터 통과한 결과를 바로 프로젝트에 넣습니다.'),on_done:T('다음 작업부터 작업이 다 끝났을 때만 프로젝트에 넣습니다.'),off:T('다음 작업부터 결과를 자동으로 넣지 않습니다. 결과 카드의 「적용」을 눌러 주세요.')}[out.auto_apply]);}
+  catch(e){notice(T('설정 저장 실패 · ')+e.message);}
+  finally{applyBusy=false;$('apply-switch').removeAttribute('aria-busy');}
+}
+for(const b of applyButtons())b.onclick=()=>chooseApply(b);
+$('apply-switch').addEventListener('keydown',e=>{        // a radio group: arrows move and choose, Tab leaves it
+  const step={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[e.key];if(!step)return;
+  const list=applyButtons(),i=list.indexOf(document.activeElement);if(i<0)return;
+  e.preventDefault();const next=list[(i+step+list.length)%list.length];next.focus();chooseApply(next);
+});
 // 「이어서 고치기」 on a finished result: the message box, ready for what to change. Offered only where the next request
 // really starts: the result it builds on, or (when none waits) an applied result, which the project now holds.
 function followsOn(m,ms,state){const c=m.continueFrom;return c?c.mission_id===ms.id:state==='applied';}
@@ -1417,8 +1439,9 @@ function start(){
   setInterval(()=>{const d=new Date();$('top-clock').textContent=[d.getHours(),d.getMinutes(),d.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':');tickTimer();},1000);
   // Nothing is asked of the server while the window is out of sight; everything is asked again the moment it is back.
   const every=(fn,ms)=>setInterval(()=>{if(!document.hidden)fn();},ms);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden){pollActivity();pollStatus();pollChat();pollRoles();pollCall();pollInside();pollAI();}});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){pollActivity();pollStatus();pollChat();pollRoles();pollApply();pollCall();pollInside();pollAI();}});
   pollActivity();pollStatus();pollChat();pollRoles();every(pollRoles,8000);
+  pollApply();
   every(pollActivity,3000);every(pollStatus,6000);every(pollChat,3000);every(pollCall,2000);every(pollInside,2000);
   every(()=>{if(inside===CORE&&lastModel&&lastModel.phase==='VERIFYING')pollInside();},700);   // a test run is watched more closely
   pollAI();every(pollAI,20000);every(()=>{if(ai&&Object.values(ai.accounts||{}).some(a=>a.pending||a.loading))pollAI();},5000);   // a sign-in under way is watched more closely

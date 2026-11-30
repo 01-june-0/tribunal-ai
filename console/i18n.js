@@ -11,6 +11,17 @@
    Not covered: whatever people and the AIs themselves write (chat, mission summaries). */
 (function(){
 const EN={
+  "결과 적용": "Apply results",
+  "통과하면 바로": "When passed",
+  "끝나면": "When done",
+  "직접": "By hand",
+  "다음 작업부터": "From the next task",
+  "통과한 결과를 바로 프로젝트에 넣습니다": "Puts a passed result into the project right away",
+  "작업 전체가 끝났다고 판정될 때만 넣습니다": "Puts it in only when the whole task is judged done",
+  "자동으로 넣지 않습니다. 결과 카드의 「적용」을 직접 누릅니다": "Never puts it in on its own. Press Apply on the result card",
+  "다음 작업부터 통과한 결과를 바로 프로젝트에 넣습니다.": "From the next task, a passed result goes into the project right away.",
+  "다음 작업부터 작업이 다 끝났을 때만 프로젝트에 넣습니다.": "From the next task, results go into the project only when the task is done.",
+  "다음 작업부터 결과를 자동으로 넣지 않습니다. 결과 카드의 「적용」을 눌러 주세요.": "From the next task, results are not put in on their own. Press Apply on the result card.",
   "시작하기 도우미": "Setup guide",
   "git · AI 설치 · 로그인 · 첫 작업을 차례로 안내합니다": "Walks you through git, installing the AIs, signing in and a first task",
   " (셋째는 나중에 설치해도 됩니다)": " (the third can come later)",

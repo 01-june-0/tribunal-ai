@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from core import autopilot
+from core import apply_setting, autopilot
 from core.state_machine import State, TERMINAL_STATES
 from schemas.order import OrderSchema
 
@@ -163,7 +163,7 @@ class MissionRunner:
             "max_consecutive_failures": int(knobs.get("max_consecutive_failures", autopilot.setting(config, "max_consecutive_failures", 3))),
             "profile": profile, "source": source, "request_id": request_id,            # None: the config budgets as they are
             # off | on_done | on_pass: whether the finished deliverable is applied to the project automatically
-            "auto_apply": auto_apply or autopilot.setting(config, "auto_apply", "on_pass"),
+            "auto_apply": apply_setting.normal(auto_apply) or apply_setting.current(config),   # the console's choice, else config.yaml
             "base_worktree": base_worktree, "continued_from": base_worktree,
             "summary": "", "blocked_reason": None, "owner_pid": None, "applied": None,
             "steps": [{"index": 1, "order": first_order.model_dump(), "entry_notes": list(notes or []),

@@ -295,6 +295,10 @@ Codex 로그아웃 → 로그인, 계정 변경, 작업 중 로그아웃 거절.
 
 - 명령 가로채기 보강(2026-11-27): Claude 실행 전 검사(hook)로 전체 경로 호출도 막음, 세 CLI의 실행 기록에서 막히지 않고 실행된 명령을 찾아 알림, 셸 문법 우회(if/then · env · timeout · eval · $(…) · `| sh` 등) 해석, 허락은 옵션 순서만 무시, sudo 안내, Tribunal의 Claude 호출은 사용자 `~/.claude` 설정을 읽지 않음, 새 기록 형식의 토큰 집계와 오류 분류. critic 지적 반영.
 
+### 「결과 적용」 스위치 (2026-11-30)
+
+- 자동 적용(`autonomy.auto_apply`)을 config.yaml을 고치지 않고 바꿀 수 있게, 입력창 아래에 「결과 적용: 통과하면 바로 · 끝나면 · 직접」 세 칸 스위치(사용자 선택 A안). `GET/POST /ops/apply`(저장은 토큰 필요), 값은 데이터베이스 옆 `apply_setting.json`(`core/apply_setting.py`)에 두고 config.yaml보다 우선. 새 작업부터 적용되고, 이미 시작한 작업은 시작할 때의 값을 따름. 입력창이 한 줄 높아져 무대·패널·알림의 아래 여백을 함께 늘림.
+
 ### Windows 「실행해 보기」의 PowerShell 명령 (2026-11-30)
 
 - Windows에서 Maker가 PowerShell 호출 연산자로 실행 명령을 적으면(`& 'C:\…\python.exe' -m http.server …`) cmd 창이 「& was unexpected at this time」만 보이고 끝났음. `core/run_preview.py` `clean_spec`이 맨 앞 `&`를 떼고 작은따옴표를 큰따옴표로 바꿈(공백 있는 경로만 따옴표, `python`·`py`는 그대로 두어 Python 교체가 계속 동작, Windows에서는 `%`를 `%%`로). 이미 만든 결과에도 적용됨. 두 Maker 지시문에 실행 셸(cmd.exe / sh)을 알림. critic 지적 반영.

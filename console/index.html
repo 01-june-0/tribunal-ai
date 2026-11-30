@@ -105,6 +105,7 @@
     <textarea id="chat-text" rows="1" maxlength="8000" placeholder="무엇을 만들까요? 예: 계산기 창 앱을 만들어줘" aria-label="ARCHITECT에게 지시하기"></textarea>
     <button type="submit" id="chat-send">보내기</button>
   </form>
+  <div id="apply-switch" role="radiogroup" aria-labelledby="apply-label" aria-describedby="apply-note"><span id="apply-label">결과 적용</span><span class="apply-opts"><button type="button" role="radio" aria-checked="false" data-v="on_pass" title="통과한 결과를 바로 프로젝트에 넣습니다">통과하면 바로</button><button type="button" role="radio" aria-checked="false" data-v="on_done" title="작업 전체가 끝났다고 판정될 때만 넣습니다">끝나면</button><button type="button" role="radio" aria-checked="false" data-v="off" title="자동으로 넣지 않습니다. 결과 카드의 「적용」을 직접 누릅니다">직접</button></span><small id="apply-note">다음 작업부터</small></div>
 </footer>
 
 <button type="button" id="limit-alert" title="AI 설정 열기" hidden></button>

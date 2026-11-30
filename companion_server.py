@@ -156,6 +156,10 @@ class CompanionHandler(d.DashboardHandler):
             return self._send_json({'settings': settings, 'options': cli_settings.options(), 'limits': limits,
                                     'accounts': cli_accounts.snapshot(limits), 'permissions': agent_guard.permissions(),
                                     'alerts': cli_limits.alerts(limits, {c: settings[c]['warn_percent'] for c in cli_settings.CLIS})})
+        if path == '/ops/apply':                # when a finished result goes into the project (core/apply_setting.py)
+            from core import apply_setting
+            return self._send_json({'auto_apply': apply_setting.current(d.load_config()), 'choices': list(apply_setting.CHOICES),
+                                    'source': 'console' if apply_setting.saved() else 'config'})
         if path == '/ops/version':              # this copy's version and whether a newer release exists (core/updates.py)
             from core import updates
             return self._send_json(updates.check())
@@ -280,6 +284,22 @@ class CompanionHandler(d.DashboardHandler):
                     raise ValueError('Invalid settings request')
                 settings = cli_settings.save(json.loads(self.rfile.read(size)))
                 return self._send_json({'settings': settings})
+            except (ValueError, TypeError) as exc:
+                return self._send_json({'error': str(exc)[:300]}, 400)
+            except Exception as exc:
+                return self._send_json({'error': str(exc)[:300]}, 500)
+        if self.path == '/ops/apply':           # the switch under the input box; new tasks use it
+            if not d.is_request_origin_allowed(self.headers, self.server.server_address[1])[0] or not self.authorized():
+                return self._send_json({'error': 'local authenticated request required'}, 403)
+            try:
+                from core import apply_setting
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= 256 or self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
+                    raise ValueError('Invalid apply request')
+                body = json.loads(self.rfile.read(size))
+                if not isinstance(body, dict):
+                    raise ValueError('Invalid apply request')
+                return self._send_json({'auto_apply': apply_setting.save(body.get('auto_apply'))})
             except (ValueError, TypeError) as exc:
                 return self._send_json({'error': str(exc)[:300]}, 400)
             except Exception as exc:

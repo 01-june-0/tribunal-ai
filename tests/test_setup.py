@@ -258,3 +258,12 @@ def test_starting_from_the_project_needs_the_token(http_server, monkeypatch):
     assert request(http_server, "POST", "/ops/start-from-project", {}, token=None)[0] == 403
     assert cut == []
     assert request(http_server, "POST", "/ops/start-from-project", {}) == (200, {"status": "ok"}) and cut == [1]
+
+
+def test_the_apply_switch_reads_freely_and_saves_only_with_the_token(http_server):
+    """「결과 적용」 under the input box: anyone on the page may read it, only the console's own page may change it."""
+    assert request(http_server, "GET", "/ops/apply", token=None) == (200, {"auto_apply": "on_pass", "choices": ["on_pass", "on_done", "off"], "source": "config"})
+    assert request(http_server, "POST", "/ops/apply", {"auto_apply": "off"}, token=None)[0] == 403
+    assert request(http_server, "POST", "/ops/apply", {"auto_apply": "always"})[0] == 400
+    assert request(http_server, "POST", "/ops/apply", {"auto_apply": "off"}) == (200, {"auto_apply": "off"})
+    assert request(http_server, "GET", "/ops/apply", token=None)[1] == {"auto_apply": "off", "choices": ["on_pass", "on_done", "off"], "source": "console"}

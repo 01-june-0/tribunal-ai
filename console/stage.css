@@ -54,7 +54,7 @@ body.broadcast button.meta-icon{display:none}
 :focus-visible{outline:2px solid #9cc4ff;outline-offset:2px}
 
 /* ---------- stage layout */
-#stage{position:fixed;z-index:2;inset:68px 18px 96px 18px;display:grid;grid-template-columns:clamp(250px,20vw,340px) minmax(0,1fr) clamp(262px,21vw,360px);gap:20px;pointer-events:none}
+#stage{position:fixed;z-index:2;inset:68px 18px 124px 18px;display:grid;grid-template-columns:clamp(250px,20vw,340px) minmax(0,1fr) clamp(262px,21vw,360px);gap:20px;pointer-events:none}
 #stage>*{pointer-events:auto;min-height:0}
 #stage-center{position:relative;pointer-events:none}
 #panel-now,#panel-work{padding:20px 20px 16px;display:flex;flex-direction:column;gap:16px;overflow:hidden auto;scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
@@ -119,7 +119,7 @@ body.broadcast button.meta-icon{display:none}
 .attention-box details.more li b{color:var(--text);font-weight:600}
 .attention-box details.more p{margin:6px 0 0}
 /* what changed */
-#result-panel{position:fixed;z-index:6;top:72px;right:18px;bottom:100px;width:min(640px,calc(100vw - 36px));display:flex;flex-direction:column;gap:12px;padding:16px;background:rgba(7,10,19,.95)}
+#result-panel{position:fixed;z-index:6;top:72px;right:18px;bottom:128px;width:min(640px,calc(100vw - 36px));display:flex;flex-direction:column;gap:12px;padding:16px;background:rgba(7,10,19,.95)}
 #result-panel[hidden]{display:none}
 #result-panel header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 #result-panel h3{margin:6px 0 2px;font:600 var(--fs-md)/1.35 var(--body);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}   /* a long goal does not push the diff away */
@@ -280,6 +280,15 @@ body.intro #stage,body.intro #composer{opacity:0}   /* only the three lights and
 #peek-role[data-role="ARCHITECT"]{background:color-mix(in srgb,var(--claude) 22%,transparent);color:var(--claude)}
 #peek-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c6d2e8;font-size:var(--fs-sm)}
 #chat-form{display:flex;gap:8px;align-items:center}
+#chat-peek{grid-row:1 / span 2}
+#apply-switch{grid-column:2;display:flex;flex-wrap:wrap;row-gap:4px;gap:10px;align-items:center;min-width:0;margin-top:-2px;padding:0 4px;color:var(--muted);font-size:var(--fs-xs)}
+#apply-switch .apply-opts{display:inline-flex;flex:none;border:1px solid var(--line2);border-radius:8px;overflow:hidden}
+#apply-switch button{padding:3px 10px;border:0;border-left:1px solid var(--line2);background:transparent;color:var(--muted);font-size:var(--fs-xs);cursor:pointer}
+#apply-switch button:first-child{border-left:0}
+#apply-switch button:hover{color:var(--text)}
+#apply-switch button[aria-checked="true"]{background:#6aa5ff2e;color:#cfe0ff}
+#apply-switch[aria-busy="true"] button{cursor:wait}
+#apply-note{color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #continue-chip{position:absolute;right:16px;bottom:calc(100% + 6px);max-width:min(640px,calc(100% - 32px));display:flex;gap:10px;align-items:center;padding:5px 6px 5px 12px;border-radius:10px;border:1px solid #6aa5ff55;background:rgba(10,18,34,.92);color:#cfe0ff;font-size:var(--fs-sm)}
 #continue-chip[hidden]{display:none}
 #continue-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -292,7 +301,7 @@ body.intro #stage,body.intro #composer{opacity:0}   /* only the three lights and
 #chat-send{height:48px;padding:0 24px;border-radius:12px;border:0;font-weight:700;color:#06101c;background:linear-gradient(120deg,var(--claude),#ffd9a8 40%,var(--codex) 75%,var(--agy));background-size:180% 100%;transition:background-position .5s,opacity .2s}
 #chat-send:hover{background-position:100% 0}
 #chat-send:disabled{opacity:.5;cursor:wait}
-#chat-log{position:absolute;left:8px;right:8px;bottom:72px;max-height:min(56vh,520px);overflow:auto;padding:16px;border-radius:16px;background:rgba(7,10,19,.94);border:1px solid var(--line2);display:flex;flex-direction:column;gap:12px;box-shadow:0 30px 80px #000a}
+#chat-log{position:absolute;left:8px;right:8px;bottom:calc(100% + 8px);max-height:min(56vh,520px);overflow:auto;padding:16px;border-radius:16px;background:rgba(7,10,19,.94);border:1px solid var(--line2);display:flex;flex-direction:column;gap:12px;box-shadow:0 30px 80px #000a}
 #chat-log[hidden]{display:none}
 .chat-msg{max-width:88%;padding:12px 12px;border-radius:12px;background:rgba(255,255,255,.05);font-size:var(--fs-sm);white-space:pre-wrap;overflow-wrap:anywhere}
 .chat-msg small{display:block;font:700 var(--fs-xs) var(--num);letter-spacing:.16em;color:var(--muted);margin-bottom:4px}
@@ -310,7 +319,7 @@ body.intro #stage,body.intro #composer{opacity:0}   /* only the three lights and
 body[data-view="workshop"] #stage,body[data-view="workshop"] #composer{display:none}
 #shell-error{position:fixed;z-index:9;bottom:16px;right:20px;background:#563921;color:#fff;padding:12px 16px;border-radius:12px;font-size:var(--fs-sm)}
 #shell-error[hidden]{display:none}
-#toast{position:fixed;z-index:9;bottom:104px;left:50%;transform:translateX(-50%);max-width:min(720px,calc(100vw - 36px));padding:12px 16px;border-radius:12px;background:rgba(14,20,36,.96);border:1px solid var(--line2);color:var(--text);font-size:var(--fs-sm);box-shadow:0 14px 40px #000a}
+#toast{position:fixed;z-index:9;bottom:132px;left:50%;transform:translateX(-50%);max-width:min(720px,calc(100vw - 36px));padding:12px 16px;border-radius:12px;background:rgba(14,20,36,.96);border:1px solid var(--line2);color:var(--text);font-size:var(--fs-sm);box-shadow:0 14px 40px #000a}
 #toast[hidden]{display:none}
 
 /* ---------- broadcast mode: the stage is the show */
@@ -340,7 +349,7 @@ body.broadcast #now-eta{display:none}
 #stage-center.compact .slot-cfg{display:none}
 #independence{flex-basis:100%;text-align:center;margin:0 auto 2px;max-width:max-content;padding:6px 12px;border-radius:8px;background:rgba(255,196,107,.12);border:1px solid rgba(255,196,107,.35);color:var(--warn);font-size:var(--fs-xs);pointer-events:auto}
 #independence[hidden]{display:none}
-#ai-panel{position:fixed;z-index:6;top:72px;right:18px;bottom:100px;width:min(860px,calc(100vw - 36px));display:flex;flex-direction:column;gap:12px;padding:16px;background:rgba(7,10,19,.95);overflow-y:auto}
+#ai-panel{position:fixed;z-index:6;top:72px;right:18px;bottom:128px;width:min(860px,calc(100vw - 36px));display:flex;flex-direction:column;gap:12px;padding:16px;background:rgba(7,10,19,.95);overflow-y:auto}
 #ai-panel[hidden]{display:none}
 #ai-panel header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 #ai-panel h3{margin:6px 0 2px;font:600 var(--fs-lg)/1.3 var(--body)}
@@ -421,7 +430,7 @@ body.broadcast #limit-alert,body[data-view="workshop"] #limit-alert{display:none
 #now-doing.bad b{color:var(--bad)}
 .feed li.openable{cursor:pointer;pointer-events:auto}
 .feed li.openable:hover,.feed li.openable:focus-visible{background:rgba(255,255,255,.09);outline:none}
-#call-panel{position:fixed;z-index:6;top:72px;right:18px;bottom:100px;width:min(540px,calc(100vw - 36px));display:flex;flex-direction:column;gap:12px;padding:16px;background:rgba(7,10,19,.95)}
+#call-panel{position:fixed;z-index:6;top:72px;right:18px;bottom:128px;width:min(540px,calc(100vw - 36px));display:flex;flex-direction:column;gap:12px;padding:16px;background:rgba(7,10,19,.95)}
 #call-panel[hidden]{display:none}
 #call-panel header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 #call-panel h3{margin:6px 0 2px;font:600 var(--fs-lg)/1.3 var(--body)}
@@ -446,7 +455,7 @@ body.broadcast #call-panel,body.broadcast #now-doing{display:none}
 @media(max-width:760px){#call-panel{top:64px;left:10px;right:10px;bottom:10px;width:auto}#cp-events li{grid-template-columns:54px minmax(0,1fr) auto}#cp-events li b{grid-column:2}#cp-events li span{grid-column:2/-1}}
 @media(max-width:1180px){
   body.trinity{overflow:auto}
-  #stage{position:relative;inset:auto;margin:68px 16px 110px;grid-template-columns:1fr 1fr;grid-template-rows:62vh auto}
+  #stage{position:relative;inset:auto;margin:68px 16px 138px;grid-template-columns:1fr 1fr;grid-template-rows:62vh auto}
   #stage-center{grid-column:1/3;grid-row:1}
   .brand span,.meta-clock{display:none}
   .top-meta .meta-chip{max-width:170px}
@@ -459,6 +468,7 @@ body.broadcast #call-panel,body.broadcast #now-doing{display:none}
   #stage{grid-template-columns:1fr;grid-template-rows:58vh auto auto}
   #stage-center{grid-column:1}
   #composer{grid-template-columns:1fr}
+  #apply-switch{grid-column:1}
   #chat-peek,.brand div,.meta-clock,#top-project{display:none}
   #topbar{gap:8px;padding:0 12px}
   .top-actions{gap:4px;min-width:0;overflow-x:auto;scrollbar-width:none}

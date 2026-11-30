@@ -210,6 +210,32 @@ def test_mission_records_profile_source_and_auto_apply_policy(tmp_path):
     assert deliverable_run_id(m) == "RUN-Z"
 
 
+def test_the_console_switch_decides_new_tasks_and_config_is_the_default(tmp_path):
+    """「결과 적용」 under the input box (core/apply_setting.py): saved next to the database, it wins over config.yaml for
+    new tasks; a task started earlier keeps its own; YAML's bare `off` (false) still means off."""
+    from core import apply_setting
+    from core.mission import MissionRunner, MissionStore
+    from schemas.order import OrderSchema
+    assert apply_setting.saved() is None                                      # nothing chosen in this test's data set
+    assert apply_setting.current({}) == "on_pass" and apply_setting.current({"autonomy": {"auto_apply": False}}) == "off"
+    runner = MissionRunner(lambda: None, MissionStore(tmp_path / "missions"))
+    order = OrderSchema(goal="g", allowed_paths=["src/**"])
+    before = runner.create(str(tmp_path / "p"), "g", order, config={"autonomy": {"auto_apply": "on_pass"}})
+    assert apply_setting.save("off") == "off" and apply_setting.saved() == "off"
+    after = runner.create(str(tmp_path / "p"), "g", order, config={"autonomy": {"auto_apply": "on_pass"}})
+    assert before["auto_apply"] == "on_pass" and after["auto_apply"] == "off"
+    assert runner.create(str(tmp_path / "p"), "g", order, auto_apply="on_done")["auto_apply"] == "on_done"   # director do --no-apply etc.
+    with pytest.raises(ValueError):
+        apply_setting.save("always")
+    # the bridge passes what it was sent: an unknown word or JSON false never means "apply" (critic 2026-11-30)
+    assert runner.create(str(tmp_path / "p"), "g", order, auto_apply="always")["auto_apply"] == "off"     # the saved choice
+    assert runner.create(str(tmp_path / "p"), "g", order, auto_apply=False)["auto_apply"] == "off"
+    apply_setting.forget()
+    assert apply_setting.saved() is None and runner.create(str(tmp_path / "p"), "g", order, auto_apply="always",
+                                                            config={"autonomy": {"auto_apply": "on_done"}})["auto_apply"] == "on_done"
+    assert not list(apply_setting._path().parent.glob("apply_setting.*.tmp"))
+
+
 # ------------------------------------------------------------------ bridge v2 (goal-level missions)
 
 def test_bridge_missions_need_the_token_and_respect_the_allowlist(http_server, monkeypatch):
