@@ -141,7 +141,8 @@ function liveModel(){
   return {working,assign:assignment(),...phaseOf(working,verifying,!!(focus&&focus.live)),
     mission:focus&&{goal:focus.goal,project:focus.project,status:focus.status,live:focus.live,max:Math.max(focus.max_steps||0,focus.steps.length),
       steps:focus.steps.map(s=>({index:s.index,state:s.rejected?'REJECTED':s.state,tests:s.tests,itests:s.inspector_tests,run:s.run_id,note:s.note,review:s.review,repairs:s.repairs})),passed:focus.passed_steps,blocked:focus.blocked_reason,summary:focus.summary,deliverableRun:focus.deliverable_run_id,updated:utc(focus.updated_at),id:focus.mission_id,
-      deliverable:focus.deliverable,leftover:focus.leftover||0,closed:!!focus.closed,settling:!!focus.settling,applied:focus.applied,applyState:focus.apply_state,source:focus.source,profile:focus.profile},
+      deliverable:focus.deliverable,leftover:focus.leftover||0,closed:!!focus.closed,settling:!!focus.settling,applied:focus.applied,applyState:focus.apply_state,source:focus.source,profile:focus.profile,continuedFrom:focus.continued_from},
+    continueFrom:a.continue_from||null,
     usage:usage[win]||{by_role:{},by_provider:{},total:{calls:0,seconds:0,tokens:0,exact_tokens:0}},windows:{mission:!!usage.mission,today:!!usage.today,all:!!usage.all},
     log:a.log||[],logLost:a.log===null,
     stats,project:(status&&status.project_name)||(focus&&focus.project)||'—'};
@@ -529,17 +530,20 @@ function paintDelivery(m){
   if(!box){box=el('div','','delivery');box.id='mission-delivery';$('mission-card').append(box);}
   const ms=m.mission,shown=!!(ms&&ms.deliverable&&ms.status!=='RUNNING');
   const state=shown?((ms.applied&&ms.applied.status)||ms.applyState||'pending'):'',[label,cls]=APPLY_KO[state]||[state,''];
-  const sig=JSON.stringify(shown?[ms.id,state,ms.applied&&ms.applied.files,ms.applied&&ms.applied.blocks,ms.source,deliveryBusy,ms.leftover]:[]);
+  const sig=JSON.stringify(shown?[ms.id,state,ms.applied&&ms.applied.files,ms.applied&&ms.applied.blocks,ms.source,deliveryBusy,ms.leftover,ms.continuedFrom,ms.applied&&ms.applied.together,followsOn(m,ms,state)]:[]);
   if(box.dataset.sig===sig)return;box.dataset.sig=sig;      // rebuilt only when something changed: a click or the focus is never lost to a poll
   const held=box.contains(document.activeElement)?document.activeElement.dataset.act:null;
   box.replaceChildren();if(!shown)return;
   const head=el('div','','delivery-head');head.append(el('span',(ms.source==='bridge'?T('외부 지시 · '):ms.source==='cli'?T('CLI 지시 · '):'')+T('결과물'),'kicker'),el('span',label,'badge '+cls));box.append(head);
+  if(ms.continuedFrom)box.append(el('small','↳ '+T('「{0}」 결과 위에서 이어 만듦',short(ms.continuedFrom.goal,50))
+    +(state!=='applied'&&state!=='discarded'?' · '+T('적용하면 앞 결과도 함께 들어갑니다'):''),'ai-sub'));
+  if(ms.applied&&ms.applied.together)box.append(el('small',T('뒤에 이어 만든 결과와 함께 적용됨'),'ai-sub'));
   if(ms.applied&&ms.applied.files)box.append(el('small',ms.applied.files.slice(0,6).join(', ')+(ms.applied.files.length>6?T(' 외 {0}개',ms.applied.files.length-6):''),'ai-sub'));
   if(state==='rolled_back')box.append(el('small',undone(ms.applied),'ai-sub'));
   if(state==='blocked'&&ms.applied&&ms.applied.blocks)box.append(el('small',blockText(ms.applied.blocks).slice(0,220),'ai-sub'));
   let seen=null;                               // what was applied stays readable: it is kept at the moment of applying
   if(state==='applied'&&ms.deliverableRun){seen=el('div','','delivery-actions');const see=el('button',T('변경 내용 보기'));see.type='button';see.className='ghost';see.dataset.act='view';
-    see.onclick=()=>openResult(ms);seen.append(runButton(ms),see);box.append(seen);if(held==='view')see.focus();else if(held==='run')seen.firstChild.focus();}
+    see.onclick=()=>openResult(ms);seen.append(runButton(ms));if(followsOn(m,ms,state))seen.append(followButton(ms));seen.append(see);box.append(seen);if(held==='view')see.focus();else if(held&&seen.querySelector('[data-act="'+held+'"]'))seen.querySelector('[data-act="'+held+'"]').focus();}
   if(state==='applied'&&ms.leftover){          // kept on purpose: the AIs' version of a skipped file exists only in there
     const skipped=((ms.applied||{}).skipped_conflicts||[]).map(c=>c.path).filter(Boolean);
     box.insertBefore(el('small',T('건너뛴 파일의 AI 버전이 작업 사본에 남아 있습니다.')+(skipped.length?' '+skipped.slice(0,6).join(', '):''),'ai-sub'),seen);
@@ -557,12 +561,37 @@ function paintDelivery(m){
     const drop=el('button',T('폐기'));drop.type='button';drop.className='ghost';drop.dataset.act='discard';drop.onclick=()=>{if(confirm(T('이 작업의 결과물을 폐기할까요? 기록은 남습니다.')))decideMission(ms.id,'discard',ms.deliverableRun?{run_id:ms.deliverableRun}:{});};
     for(const b of [apply,more,drop])b.disabled=deliveryBusy;
     if(ms.deliverableRun)row.append(runButton(ms));
+    if(ms.deliverableRun&&followsOn(m,ms,state))row.append(followButton(ms));
     row.append(apply,more,drop);box.append(row);
     if(held){const again=row.querySelector('[data-act="'+held+'"]');if(again&&!again.disabled)again.focus();}
     if(state==='blocked')box.append(el('small',ms.deliverableRun?T('"변경 내용 보기"에서 "원본에 적용"을 다시 누르면 충돌 파일만 건너뛰고 나머지를 적용합니다.'):T('"원본에 적용"을 다시 누르면 충돌 파일만 건너뛰고 나머지를 적용합니다.'),'ai-sub'));
     else if(ms.status==='DONE'&&ms.deliverableRun)box.append(el('small',T('원본 프로젝트는 아직 그대로입니다. 변경 내용을 보고 정하세요.'),'ai-sub'));
   }
 }
+// Follow-up requests (작업 목록 8): a new request builds on the result still waiting to be applied (core/mission.py
+// continue_from). The line above the message box says which one; 「✕ 원본에서 새로」 starts the next one from the project.
+function paintContinue(m){
+  const box=$('continue-chip'),c=m.continueFrom,sig=JSON.stringify(c||null);
+  if(box.dataset.sig===sig)return;box.dataset.sig=sig;box.hidden=!c;
+  $('chat-text').placeholder=c?T('「{0}」에서 고칠 점을 적어 주세요',short(c.goal,24)):T('무엇을 만들까요? 예: 계산기 창 앱을 만들어줘');
+  if(!c)return;
+  $('continue-text').textContent='↳ '+T('이어 고칠 결과: {0}',c.goal);       // the line clips it; the state stays readable
+  $('continue-state').textContent=c.passed?T('적용 전'):T('통과하지 못한 시도');
+  $('continue-text').title=c.goal;
+}
+function short(text,n){text=String(text||'');return text.length>n?text.slice(0,n-1)+'…':text;}
+$('continue-cut').onclick=async()=>{
+  const b=$('continue-cut');if(b.disabled)return;b.disabled=true;
+  try{const out=await startOver('/ops/start-from-project',{});notice(out.ok?T('다음 지시는 원본 프로젝트에서 시작합니다. 기다리던 결과는 그대로 남습니다.'):T('바꾸지 못했습니다 · ')+(out.message||out.error||''));}
+  catch(e){notice(T('요청 실패 · ')+e.message);}
+  finally{b.disabled=false;await pollActivity();}
+};
+// 「이어서 고치기」 on a finished result: the message box, ready for what to change. Offered only where the next request
+// really starts: the result it builds on, or (when none waits) an applied result, which the project now holds.
+function followsOn(m,ms,state){const c=m.continueFrom;return c?c.mission_id===ms.id:state==='applied';}
+function followButton(ms){const b=el('button',T('이어서 고치기'));b.type='button';b.dataset.act='follow';
+  b.title=T('이 결과에서 고칠 점을 이어서 지시합니다.');
+  b.onclick=()=>{const t=$('chat-text');if(!lastModel||!lastModel.continueFrom)t.placeholder=T('「{0}」에서 고칠 점을 적어 주세요',short(ms.goal,24));t.focus();};return b;}
 // 「▶ 실행해 보기」 on the result card itself (it was only inside "변경 내용 보기" and hard to find, 2026-11-26).
 // Before applying it runs in a copy of the work folder, after applying in the project; the command is shown first.
 function runButton(ms){const b=el('button','▶ '+T('실행해 보기'));b.type='button';b.dataset.act='run';
@@ -998,7 +1027,7 @@ function stinger(m){
   const s=$('stinger');s.replaceChildren(el('small',m.w?(AI[m.w.provider]||{name:''}).name+' · '+(m.w.role||''):'TRIBUNAL'),el('strong',PHASE[m.phase].word));
   s.style.setProperty('--c',actorColor(m));s.classList.remove('show');void s.offsetWidth;s.classList.add('show');
 }
-function paint(m){lastModel=m;stinger(m);paintNow(m);paintMission(m);paintWork(m);paintLog(m);paintScene(m);firstPaint=false;document.body.classList.add('ready');if(result)paintResult();}
+function paint(m){lastModel=m;stinger(m);paintNow(m);paintMission(m);paintContinue(m);paintWork(m);paintLog(m);paintScene(m);firstPaint=false;document.body.classList.add('ready');if(result)paintResult();}
 const params=new URLSearchParams(location.search);
 function repaint(){paint(liveModel());}
 

@@ -837,7 +837,10 @@ class ResultManager:
         try:
             self.config = configure_runtime(self.config, proj)          # per-project test command for the re-verify
             try:                                       # read before anything is written: afterwards there is no difference left
-                shown, same_task = self.apply_view(run_id), self._same_task_ancestors(run_id)
+                # every earlier result this one was built on, of this task or of an earlier one it continued from:
+                # their changes are in this worktree, so they go into the project with it (2026-11-30: an earlier
+                # task's card stayed 「적용 대기」 and the next request continued from its stale copy)
+                shown, same_task = self.apply_view(run_id), self._settled_with(run_id)
             except Exception:
                 shown, same_task = None, []
             result = self._apply_locked(run_id, pre, rid, applied_by, None)
@@ -859,7 +862,8 @@ class ResultManager:
                     # Everything of this result is in the project now, so its working copies are only clutter - unless
                     # a conflicting file was skipped: the AIs' version of that file exists nowhere else.
                     if not pre["conflicts"]:
-                        result["released"] = self.release_worktrees([run_id] + same_task, by=applied_by, why="applied")
+                        result["released"] = self.release_worktrees([run_id] + same_task + self._other_steps(run_id, same_task),
+                                                                    by=applied_by, why="applied")
                 except Exception:
                     pass                               # tidying up never changes the outcome of an apply
             return result
@@ -904,13 +908,30 @@ class ResultManager:
         self.sm.log_audit(run_id, by, "RESULT_DISCARDED", json.dumps({"worktree": wt, "removed": True, "branch_removed": branch_removed, "request_id": request_id}))
         return {"status": "discarded", "run_id": run_id, "removed": True}
 
-    def _same_task_ancestors(self, run_id: str) -> List[str]:
-        """The earlier steps of the same task this run was built on. A run of another task it continued from is left
-        out: that task has its own card and its own decision."""
-        task = (self._load(run_id, "mission_base.json") or {}).get("mission_id")
-        if not task:
-            return []
-        return [rid for rid in self.builds_on(run_id) if (self._load(rid, "mission_base.json") or {}).get("mission_id") == task]
+    def _task_of(self, run_id: str) -> Optional[str]:
+        return (self._load(run_id, "mission_base.json") or {}).get("mission_id")
+
+    def _settled_with(self, run_id: str) -> List[str]:
+        """The earlier results applying this run settles: every one it was built on (core: builds_on), except those of
+        another task that is running again (「이어서 진행」) - its working copy is in use and its card is still open."""
+        from core.mission import MissionStore
+        own, store, out = self._task_of(run_id), MissionStore(), []
+        for rid in self._builds_on_safe(run_id):
+            task = self._task_of(rid)
+            if task and task != own and ((store.load(task) or {}).get("status") == "RUNNING"):
+                continue
+            out.append(rid)
+        return out
+
+    def _other_steps(self, run_id: str, settled: List[str]) -> List[str]:
+        """The other steps (attempts that did not pass) of the earlier tasks settled with this run: their card reads
+        「적용됨」 now, so a copy left of them would only show as something kept on purpose."""
+        from core.mission import MissionStore
+        own, store, out = self._task_of(run_id), MissionStore(), []
+        for task in {self._task_of(r) for r in settled} - {own, None}:
+            out += [s["run_id"] for s in (store.load(task) or {}).get("steps", [])
+                    if s.get("run_id") and s["run_id"] not in settled and s["run_id"] != run_id]
+        return out
 
     def release_worktrees(self, run_ids: List[str], by: str = "TRIBUNAL", why: str = "") -> List[str]:
         """Remove the working copies and run branches of these runs, where they still exist. Only a directory that is

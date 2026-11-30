@@ -81,7 +81,7 @@ def test_the_stage_shows_only_tasks_after_a_clean_screen(home, monkeypatch):
             return missions
 
     monkeypatch.setattr(d, "MissionStore", lambda: Store())
-    monkeypatch.setattr(d, "mission_view", lambda m, sm: {"mission_id": m["mission_id"], "live": False, "steps": []})
+    monkeypatch.setattr(d, "mission_view", lambda m, sm, owners=None: {"mission_id": m["mission_id"], "live": False, "steps": []})
     assert d.build_activity_payload()["focus_mission_id"] == "M-old"
     workspace.clear_screen()
     assert d.build_activity_payload()["focus_mission_id"] is None
@@ -155,3 +155,81 @@ def test_a_new_project_that_cannot_be_selected_leaves_nothing_behind(home, tmp_p
     monkeypatch.setattr(d, "set_project", refuse)
     out = d.create_new_project("game", str(tmp_path / "parent"))
     assert out["status"] == "rejected" and not (tmp_path / "parent" / "game").exists()
+
+
+# ------------------------------------------------------------------ follow-up requests (작업 목록 8, 2026-11-30)
+
+def _waiting_task(store, project, goal, worktree):
+    from core.mission import _now
+    worktree.mkdir(parents=True)
+    task = {"mission_id": "MSN-" + goal, "project_path": str(project), "goal": goal, "status": "DONE",
+            "created_at": _now(), "updated_at": _now(), "base_worktree": str(worktree), "steps": []}
+    store.save(task)
+    return task
+
+
+def test_a_new_request_builds_on_the_waiting_result_until_the_person_cuts_it(home):
+    from core.mission import MissionStore, continue_from, latest_deliverable
+    store, project = MissionStore(home / "missions"), home / "proj"
+    task = _waiting_task(store, project, "brick", home / "wt" / "RUN-A")
+    assert continue_from(str(project), store)["mission_id"] == "MSN-brick"
+    stamp = workspace.cut_chain()                          # 「✕ 원본에서 새로」
+    assert workspace.chain_cut_at() == stamp and workspace.cleared_at() == ""      # the screen is left as it is
+    assert continue_from(str(project), store) is None and latest_deliverable(str(project), store) is None
+    task["updated_at"] = "9999-01-01T00:00:00"            # a save after the cut (a blocked apply, a restart) changes nothing
+    store.save(task)
+    assert continue_from(str(project), store) is None
+    task["deliverable_at"] = "9999-01-01T00:00:00"        # new work after it (「이어서 진행」 passed a step) is offered again
+    store.save(task)
+    assert latest_deliverable(str(project), store) == task["base_worktree"]
+
+
+def test_an_applied_or_discarded_result_is_not_built_on_even_if_its_copy_stayed(home, monkeypatch):
+    """critic (2026-11-30): a copy kept after an apply that skipped a conflicting file made the next request continue
+    from work the project already holds, and the line said 「적용 전」."""
+    from core.mission import MissionStore, continue_from
+    from core.result_manager import ResultManager
+    monkeypatch.setattr(ResultManager, "run_dir", staticmethod(lambda rid: home / "runs" / rid))
+    store, project = MissionStore(home / "missions"), home / "proj"
+    task = _waiting_task(store, project, "brick", home / "wt" / "RUN-A")
+    task["steps"] = [{"index": 1, "run_id": "RUN-A", "result": {"final_state": "PASS", "worktree_path": task["base_worktree"]}}]
+    store.save(task)
+    assert continue_from(str(project), store)
+    (home / "runs" / "RUN-A").mkdir(parents=True)
+    (home / "runs" / "RUN-A" / "result_state.json").write_text(json.dumps({"state": "APPLIED"}), encoding="utf-8")
+    assert continue_from(str(project), store) is None                      # applied in the Details tab
+    (home / "runs" / "RUN-A" / "result_state.json").unlink()
+    task["applied"] = {"status": "discarded"}
+    store.save(task)
+    assert continue_from(str(project), store) is None                      # discarded on its card
+
+
+def test_a_clean_screen_also_starts_the_next_request_from_the_project(home):
+    """The person's choice (2026-11-30): a result no longer on the screen is not silently built on."""
+    from core.mission import MissionStore, continue_from
+    store, project = MissionStore(home / "missions"), home / "proj"
+    _waiting_task(store, project, "brick", home / "wt" / "RUN-A")
+    stamp = workspace.clear_screen()
+    assert workspace.chain_cut_at() == workspace.cleared_at() == stamp
+    assert continue_from(str(project), store) is None
+    workspace.cut_chain()                                  # cutting again keeps the clean screen's time
+    assert workspace.cleared_at() == stamp
+
+
+def test_the_console_names_the_result_a_request_builds_on(home, monkeypatch):
+    import dashboard_server as d
+    from core.mission import MissionStore
+    store, project = MissionStore(home / "missions"), home / "proj"
+    earlier = _waiting_task(store, project, "brick", home / "wt" / "RUN-A")
+    earlier["steps"] = [{"index": 1, "run_id": "RUN-A", "result": {"final_state": "PASS", "worktree_path": earlier["base_worktree"]}}]
+    store.save(earlier)
+    monkeypatch.setattr("core.mission.MissionStore", lambda: store)
+    monkeypatch.setattr(d, "ChatManager", lambda: type("C", (), {"get_session": lambda self, sid: {"project_path": str(project)}})())
+    view = d._continue_from_view()
+    assert view == {"mission_id": "MSN-brick", "goal": "brick", "run_id": "RUN-A", "passed": True}
+    later = {"mission_id": "MSN-speed", "goal": "speed", "status": "RUNNING", "project_path": str(project),
+             "continued_from": earlier["base_worktree"], "steps": []}
+    shown = d.mission_view(later, owners={"RUN-A": earlier})
+    assert shown["continued_from"] == {"mission_id": "MSN-brick", "goal": "brick"}
+    assert d.mission_view(later)["continued_from"] is None              # no index given: nothing guessed
+    assert d.start_from_project() == {"status": "ok"} and d._continue_from_view() is None

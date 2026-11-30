@@ -249,3 +249,12 @@ def test_console_side():
     assert "post('/ops/setup/run',{item:p.item,command:p.command})" in js            # the command that was shown
     assert "innerHTML" not in js                                                       # text only, never markup
     assert "if(s.auto_open)" in js
+
+
+def test_starting_from_the_project_needs_the_token(http_server, monkeypatch):
+    """「✕ 원본에서 새로」 (작업 목록 8): only the console's own page may cut the follow-up chain."""
+    cut = []
+    monkeypatch.setattr("dashboard_server.start_from_project", lambda: cut.append(1) or {"status": "ok"})
+    assert request(http_server, "POST", "/ops/start-from-project", {}, token=None)[0] == 403
+    assert cut == []
+    assert request(http_server, "POST", "/ops/start-from-project", {}) == (200, {"status": "ok"}) and cut == [1]

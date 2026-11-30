@@ -83,14 +83,42 @@ def _same_path(a: str, b: str) -> bool:
         return str(a).lower() == str(b).lower()
 
 
-def latest_deliverable(project_path: str, store: Optional["MissionStore"] = None) -> Optional[str]:
-    """The newest existing worktree a previous mission on this project delivered (last PASSED milestone). Nothing is
-    merged into the user's project automatically, so follow-up requests continue from here instead of from scratch."""
+def continue_from(project_path: str, store: Optional["MissionStore"] = None) -> Optional[Dict[str, Any]]:
+    """The task a new request on this project would continue from: the newest one whose deliverable (last PASSED
+    milestone) still exists as a worktree. Nothing is merged into the user's project automatically, so follow-up
+    requests build on it instead of starting over. A task last touched before 「새로 시작」 or 「✕ 원본에서 새로」
+    is left out (core/workspace.py chain_cut_at)."""
+    from core.workspace import chain_cut_at
     store = store or MissionStore()
+    cut = chain_cut_at()
     found = [m for m in store.all() if m.get("base_worktree") and _same_path(m.get("project_path", ""), project_path)
-             and m.get("status") != "RUNNING" and Path(m["base_worktree"]).is_dir()]
+             and m.get("status") != "RUNNING" and Path(m["base_worktree"]).is_dir() and not settled(m)
+             # compared with when its work was made, not updated_at: any save (a blocked apply, a restart) bumps that
+             and (not cut or str(m.get("deliverable_at") or m.get("created_at") or "") > cut)]
     found.sort(key=lambda m: m.get("updated_at", ""))
-    return found[-1]["base_worktree"] if found else None
+    return found[-1] if found else None
+
+
+def settled(mission: Dict[str, Any]) -> bool:
+    """Its result was applied or discarded, on its card or elsewhere. A copy kept after an apply (a conflicting file
+    was skipped) is not built on: the project already holds that work."""
+    if ((mission.get("applied") or {}).get("status")) in ("applied", "discarded"):
+        return True
+    rid = deliverable_run_id(mission)
+    if not rid:
+        return False
+    try:
+        from core.result_manager import ResultManager
+        state = json.loads((ResultManager.run_dir(rid) / "result_state.json").read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    return isinstance(state, dict) and state.get("state") in ("APPLIED", "DISCARDED")
+
+
+def latest_deliverable(project_path: str, store: Optional["MissionStore"] = None) -> Optional[str]:
+    """The worktree of continue_from(), or None."""
+    found = continue_from(project_path, store)
+    return found["base_worktree"] if found else None
 
 
 def deliverable_run_id(mission: Dict[str, Any]) -> Optional[str]:
@@ -231,6 +259,7 @@ class MissionRunner:
         result = step["result"]
         if result["final_state"] == State.PASS:
             mission["base_worktree"] = result.get("worktree_path") or mission.get("base_worktree")
+            mission["deliverable_at"] = _now()      # when a new request may build on it (continue_from), unlike updated_at
         elif result["final_state"] not in (State.FAIL, State.TIMEOUT):
             # Only a delegated exception (money / credentials / irreversible) or a security stop waits for the user;
             # any other halted milestone is treated as failed and ARCHITECT re-plans (a new milestone gets a fresh worktree).

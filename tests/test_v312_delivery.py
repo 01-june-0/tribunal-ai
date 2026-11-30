@@ -313,15 +313,44 @@ def test_an_applied_result_takes_its_working_copies_and_branches_with_it(tmp_pat
     rm = ResultManager(config={"verification": {"test_command": None}})
     done = rm.apply_tree(r2, request_id="rel-a")
     assert done["status"] == "applied" and sorted(done["files"]) == ["a.py", "new.py", "zero.py"]
-    assert done["released"] == [r2, r1]
-    assert not wt2.exists() and not wt1.exists() and wt0.exists()               # another task's copy is its own business
-    assert _branches(proj) == [r0]
+    # the earlier task it continued from went into the project too (2026-11-30): its card says so and its copy goes,
+    # so the next request does not continue from that stale copy
+    assert done["released"] == [r2, r1, r0]
+    assert not wt2.exists() and not wt1.exists() and not wt0.exists()
+    assert _branches(proj) == []
+    assert rm.result_state(r0)["state"] == "APPLIED" and r2 in rm.result_state(r0)["detail"]
     assert rm.result_state(r1)["state"] == "APPLIED" and r2 in rm.result_state(r1)["detail"]     # not left "ready" with no copy
     kept = json.loads((RUNS / r2 / "applied_view.json").read_text(encoding="utf-8"))            # what was written stays readable
     assert sorted(f["path"] for f in kept["changed_files"]) == ["a.py", "new.py", "zero.py"] and "+a = 2" in kept["file_diffs"]["a.py"]
     assert json.loads((RUNS / r1 / "applied_view.json").read_text(encoding="utf-8"))["applied_with"] == r2     # the earlier step shows the same
     assert (proj / "new.py").read_text(encoding="utf-8") == "new = 1\n"
     assert "WORKTREE_RELEASED" in [a["action"] for a in StateMachine().get_audit_logs(r2)]
+
+
+def test_applying_a_follow_up_settles_the_earlier_task_but_never_one_running_again(tmp_path, cleanup_runs, monkeypatch):
+    """critic (2026-11-30): the earlier task's failed attempts kept copies its 「적용됨」 card then offered to clear, and
+    an earlier task running again (「이어서 진행」) had its copy removed under it."""
+    from core import result_manager
+    from core.mission import MissionStore
+    store = MissionStore(tmp_path / "missions")
+    monkeypatch.setattr("core.mission.MissionStore", lambda *a: store)
+    proj = project(tmp_path)
+    r0, rx, r1 = "RUN-TEST-FU0", "RUN-TEST-FUX", "RUN-TEST-FU1"; cleanup_runs += [r0, rx, r1]
+    wt0 = fake_run(proj, r0, snapshot(str(proj))); _in_task(r0, "MSN-EARLY")
+    (wt0 / "zero.py").write_text("z = 0\n", encoding="utf-8")
+    wtx = fake_run(proj, rx, snapshot(str(proj)), state=State.FAIL); _in_task(rx, "MSN-EARLY")      # its failed try
+    wt1 = fake_run(proj, r1, snapshot(str(wt0)), base_worktree=str(wt0)); _in_task(r1, "MSN-LATE")
+    (wt1 / "one.py").write_text("one = 1\n", encoding="utf-8")
+    early = {"mission_id": "MSN-EARLY", "project_path": str(proj), "goal": "g", "status": "RUNNING",
+             "steps": [{"index": 1, "run_id": r0}, {"index": 2, "run_id": rx}]}
+    store.save(early)
+    rm = ResultManager(config={"verification": {"test_command": None}})
+    assert rm._settled_with(r1) == []                                  # running again: left alone
+    early["status"] = "DONE"; store.save(early)
+    result_manager._APPLY_VIEW_CACHE.clear()
+    done = rm.apply_tree(r1, request_id="fu-a")
+    assert done["status"] == "applied" and sorted(done["released"]) == sorted([r1, r0, rx])
+    assert not wt0.exists() and not wtx.exists() and rm.result_state(r0)["state"] == "APPLIED"
 
 
 def test_the_working_copy_stays_when_a_conflicting_file_was_skipped(tmp_path, cleanup_runs):

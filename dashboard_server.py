@@ -244,6 +244,15 @@ def start_fresh(project_path: Optional[str] = None) -> dict:
     return out
 
 
+def start_from_project() -> dict:
+    """「✕ 원본에서 새로」: the next request starts from the project itself instead of the result still waiting to be
+    applied. The result keeps its card; nothing is applied or discarded."""
+    from core import workspace
+    workspace.cut_chain()
+    invalidate_status_cache()
+    return {"status": "ok"}
+
+
 def create_new_project(name: str, parent: Optional[str] = None) -> dict:
     """「새 프로젝트…」: an empty folder (Documents/Tribunal Projects/<name> unless another place is given), made the
     project, on a clean screen."""
@@ -964,7 +973,8 @@ def build_activity_payload(limit_missions: int = 5) -> dict:
             pass
         _USAGE_BACKFILLED["done"] = True
     sm = StateMachine()
-    views = [mission_view(m, sm) for m in missions[:limit_missions]]
+    owners = {s.get("run_id"): m for m in missions for s in m.get("steps", []) if s.get("run_id")}
+    views = [mission_view(m, sm, owners) for m in missions[:limit_missions]]
     from core.workspace import cleared_at
     since = cleared_at()                # 「새로 시작」: a task that is not running and is older than that is not shown
     focus = next((v for v in views if v["live"]), None) or next(
@@ -983,7 +993,7 @@ def build_activity_payload(limit_missions: int = 5) -> dict:
     return {"server_time": datetime.utcnow().isoformat(), "missions": views,
             "focus_mission_id": focus["mission_id"] if focus else None, "working_now": running,
             "usage": usage.summary(focus["mission_id"] if focus else None), "recent_calls": usage.recent_calls(15),
-            "log": _work_log(),
+            "log": _work_log(), "continue_from": _continue_from_view(),
             "events": events, "names": {"provider": usage.PROVIDER_NAME, "role": usage.ROLE_NAME}}
 
 
@@ -995,10 +1005,32 @@ def _inspector_tests(run_id) -> Optional[dict]:
     return inspector_tests.summary(runs_dir() / run_id)
 
 
-def mission_view(m: dict, sm: Optional[StateMachine] = None) -> dict:
-    """One mission as the console and the bridge see it (status, steps, deliverable, apply state)."""
+def _continue_from_view() -> Optional[dict]:
+    """The result the next request in the console's project would build on (core/mission.py continue_from): shown
+    above the message box with 「✕ 원본에서 새로」. None when the next request starts from the project itself."""
+    try:
+        from core.mission import MissionStore, continue_from
+        session = ChatManager().get_session(active_session_id()) or {}
+        project = (session.get("project_path") or "").strip()
+        m = continue_from(project) if project else None
+        if not m:
+            return None
+        # the run whose copy it is: a task with no passing step of its own may still sit on an earlier task's result
+        run = Path(m["base_worktree"]).name
+        owner = MissionStore().by_run(run) or m
+    except Exception:
+        return None
+    step = next((s for s in owner.get("steps", []) if s.get("run_id") == run), {})
+    return {"mission_id": owner["mission_id"], "goal": (owner.get("goal") or "")[:200], "run_id": run,
+            "passed": ((step.get("result") or {}).get("final_state")) == "PASS"}
+
+
+def mission_view(m: dict, sm: Optional[StateMachine] = None, owners: Optional[dict] = None) -> dict:
+    """One mission as the console and the bridge see it (status, steps, deliverable, apply state). owners: run id ->
+    task, to name the earlier task this one continued from."""
     from core.mission import _pid_alive, deliverable_run_id
     sm = sm or StateMachine()
+    before = (owners or {}).get(Path(m["continued_from"]).name) if m.get("continued_from") else None
 
     def step_view(step):
         res = step.get("result") or {}
@@ -1028,6 +1060,8 @@ def mission_view(m: dict, sm: Optional[StateMachine] = None) -> dict:
             "leftover": sum(1 for s in m.get("steps", []) if s.get("run_id") and _run_has_worktree(s["run_id"])), "closed": bool(m.get("closed")),
             "settling": m.get("status") != "RUNNING" and _ACTIVE_PROJECTS.get(_project_key(m.get("project_path") or "")) == m["mission_id"],
             "applied": applied, "apply_state": (applied or {}).get("status") or ("pending" if deliverable_run_id(m) and m.get("status") != "RUNNING" else None),
+            "continued_from": {"mission_id": before["mission_id"], "goal": (before.get("goal") or "")[:200]}
+                              if before and before is not m else None,
             "created_at": m.get("created_at"), "updated_at": m.get("updated_at")}
 
 
@@ -1148,7 +1182,7 @@ def _applied_elsewhere(run_id: str) -> Optional[dict]:
         return None
     return {"run_id": run_id, "at": st.get("at"), "status": status, "files": st.get("files") or [],
             "skipped_conflicts": [{"path": p} for p in st.get("skipped_conflicts") or [] if isinstance(p, str)],
-            "elsewhere": True}
+            "together": str(st.get("detail") or "").startswith("applied together with"), "elsewhere": True}
 
 
 def _run_has_worktree(run_id: str) -> bool:
@@ -1361,11 +1395,14 @@ def handle_chat_message(msg: str):
 
     try:
         if project_path:
-            previous = latest_deliverable(project_path) if autopilot.enabled(orch.config) else None
+            from core.mission import continue_from
+            earlier = continue_from(project_path) if autopilot.enabled(orch.config) else None
+            previous = earlier["base_worktree"] if earlier else None
             project_context = orch._read_project_context(previous or project_path)
             if previous:
                 project_context["note"] = ("Continuing from the latest mission deliverable (isolated worktree) of this "
-                                           "project; the listed files already exist there.")
+                                           "project, not applied to the project yet; the listed files already exist there. "
+                                           "That task was: " + str(earlier.get("goal") or "")[:300])
         else:
             project_context = {"project_path": None, "existing_files": [], "note": "NO PROJECT SELECTED"}
         from core import usage

@@ -350,7 +350,7 @@ class CompanionHandler(d.DashboardHandler):
             import threading
             threading.Thread(target=self.server.shutdown, name='director-shutdown', daemon=True).start()
             return self._send_json({'stopping': True, 'message': 'Tribunal AI를 멈춥니다. 기록과 작업본은 남고, 다시 켜면 중단된 작업을 이어갑니다.'})
-        if self.path in ('/ops/fresh', '/ops/new-project', '/ops/discard-project'):
+        if self.path in ('/ops/fresh', '/ops/new-project', '/ops/discard-project', '/ops/start-from-project'):
             # 「새로 시작」 menu: a clean screen (optionally with another folder), a new project folder, or the current
             # project to the trash. Local token only; the server re-checks that nothing runs.
             if not d.is_request_origin_allowed(self.headers, self.server.server_address[1])[0] or not self.authorized():
@@ -361,7 +361,9 @@ class CompanionHandler(d.DashboardHandler):
             except (ValueError, OSError, UnicodeDecodeError):
                 body = {}
             body = body if isinstance(body, dict) else {}
-            if self.path == '/ops/fresh':
+            if self.path == '/ops/start-from-project':     # 「✕ 원본에서 새로」 above the message box
+                out = d.start_from_project()
+            elif self.path == '/ops/fresh':
                 folder = body.get('path')
                 out = d.start_fresh(str(folder) if isinstance(folder, str) and folder.strip() else None)
             elif self.path == '/ops/new-project':

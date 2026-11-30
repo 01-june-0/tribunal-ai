@@ -334,5 +334,7 @@ def test_the_result_card_has_its_own_run_button():
     """Found on Windows (2026-11-26): 「실행해 보기」 was only inside 「변경 내용 보기」 and could not be found. The result
     card on the stage shows it first, both while the result waits and after it was applied."""
     assert "function runButton(ms){" in JS and "b.onclick=()=>tryRun(ms.deliverableRun)" in JS
-    assert "seen.append(runButton(ms),see)" in JS                                    # applied: before 변경 내용 보기
-    assert "if(ms.deliverableRun)row.append(runButton(ms));\n    row.append(apply,more,drop)" in JS   # waiting: first
+    assert "seen.append(runButton(ms));if(followsOn(m,ms,state))seen.append(followButton(ms));seen.append(see)" in JS   # applied: before 변경 내용 보기
+    assert "if(ms.deliverableRun)row.append(runButton(ms));" in JS and "row.append(apply,more,drop)" in JS   # waiting: first
+    # 「이어서 고치기」 only where the next request really starts (critic, 2026-11-30)
+    assert "function followsOn(m,ms,state){const c=m.continueFrom;return c?c.mission_id===ms.id:state==='applied';}" in JS

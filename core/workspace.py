@@ -27,23 +27,45 @@ def _screen_path() -> Path:
     return data_dir() / "screen.json"
 
 
-def cleared_at() -> str:
-    """UTC ISO time of the last clean screen ('' when never)."""
+def _screen() -> Dict[str, str]:
     try:
         data = json.loads(_screen_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return ""
-    return str(data.get("cleared_at") or "") if isinstance(data, dict) else ""
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
-def clear_screen() -> str:
-    stamp = datetime.utcnow().isoformat()
+def _write_screen(**values: str) -> str:
+    data = {**_screen(), **values}
     path = _screen_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"screen.{os.getpid()}.{time.monotonic_ns()}.tmp")
-    tmp.write_text(json.dumps({"cleared_at": stamp}), encoding="utf-8")
+    tmp.write_text(json.dumps(data), encoding="utf-8")
     os.replace(tmp, path)
-    return stamp
+    return next(iter(values.values()))
+
+
+def cleared_at() -> str:
+    """UTC ISO time of the last clean screen ('' when never)."""
+    return str(_screen().get("cleared_at") or "")
+
+
+def clear_screen() -> str:
+    """A clean screen also starts the next request from the project itself (the person's choice, 2026-11-30): a
+    result no longer on the screen is not silently built on."""
+    stamp = datetime.utcnow().isoformat()
+    return _write_screen(cleared_at=stamp, chain_cut_at=stamp)
+
+
+def chain_cut_at() -> str:
+    """UTC ISO time after which a new request may continue from an earlier result ('' when never cut). A task last
+    touched before it is not continued from (core/mission.py latest_deliverable)."""
+    return str(_screen().get("chain_cut_at") or "")
+
+
+def cut_chain() -> str:
+    """「✕ 원본에서 새로」: the next request starts from the project, not from the result waiting to be applied."""
+    return _write_screen(chain_cut_at=datetime.utcnow().isoformat())
 
 
 def default_parent() -> Path:
