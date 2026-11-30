@@ -16,7 +16,8 @@ change shows up as missing events, never as a failed call or a crashed console.
 Event: {"at": ISO-8601 UTC or None, "kind": "tool" | "say" | "think" | "done", "name": str, "detail": str,
         "error": bool}. Text is clipped; prompts are never copied into an event. A shell command (tool) also carries
         what came of it when the CLI recorded that: "output" (its last lines, clipped), "exit" (exit code), "secs",
-        "running" (started, no result yet) and "refused" (Tribunal's command guard stopped it, core/agent_guard.py).
+        "running" (started, no result yet), "refused" (Tribunal's command guard stopped it, core/agent_guard.py)
+        and "nonzero" (it ran and ended with a code from 1 to 125 but not 124: shown apart, not counted as an error).
         The output is what the command printed, so it can hold a file's text when the command printed one; the page
         that shows it answers local requests only.
 """
@@ -101,6 +102,7 @@ def _tail(text: Any) -> str:
     return out if len(out) <= OUTPUT_CHARS else "…" + out[-(OUTPUT_CHARS - 1):]
 
 
+_CLAUDE_EXIT = re.compile(r"\s*Exit code (-?\d+)\b")
 _REFUSAL = re.compile(r"^\[Tribunal\] .*\b(?:was )?NOT run", re.M)
 
 
@@ -127,10 +129,23 @@ def _settle(event: Dict[str, Any], output: Any = None, exit_code: Any = None, se
             event["secs"] = round(float(secs), 2)
         except (TypeError, ValueError):
             pass
-    if error is not None:
-        event["error"] = bool(error) or bool(event.get("refused"))
-    elif event.get("exit") not in (0, None) or event.get("refused"):
+    if event.get("exit") is None and error and output is not None:      # Claude puts the code in the text
+        code = _CLAUDE_EXIT.match(str(output))
+        if code:
+            event["exit"] = int(code.group(1))
+    code = event.get("exit")
+    # A command that ran and ended with a code from 1 to 125 is not counted as an error: `rg` or `grep` finding
+    # nothing, or `Test-Path` on a folder not made yet, end that way too. Only the output says whether it mattered.
+    # A command that could not run (126/127, a signal, no code at all), that timed out (124, Codex and `timeout`)
+    # or that the guard refused stays an error.
+    ended = code is not None and 1 <= code <= 125 and code != 124 and not event.get("refused")   # 124: timed out
+    event["nonzero"] = ended
+    if event.get("refused"):
         event["error"] = True
+    elif error is not None:
+        event["error"] = bool(error) and not ended
+    else:
+        event["error"] = code not in (0, None) and not ended
 
 
 def _json_lines(path: Path):

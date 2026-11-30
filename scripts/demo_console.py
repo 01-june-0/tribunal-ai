@@ -39,6 +39,7 @@ ARCHITECT_DECIDE = [("think", "", "", False), ("tool", "Read", "tests/test_theme
 BUILD = [("say", "", "테마 설정을 읽고 전환 스위치를 연결하겠습니다.", False), ("tool", "exec", "sed -n '1,120p' src/settings/theme.py", False),
          ("tool", "exec", "rg -n 'set_theme|prefers-color-scheme' src", False), ("think", "", "", False),
          ("tool", "exec", "apply_patch src/settings/theme.py", False), ("tool", "exec", "python3 -m pytest -q tests/test_theme.py", True),
+         ("tool", "exec", "ruff check src", "missing"),
          ("tool", "exec", "apply_patch src/settings/view.py", False), ("tool", "exec", "apply_patch tests/test_theme.py", False),
          ("tool", "exec", "python3 -m pytest -q tests/test_theme.py", False)]
 REVIEW = [("think", "", "", False), ("tool", "read_file", "src/settings/theme.py", False), ("tool", "read_file", "src/settings/view.py", False),
@@ -100,6 +101,8 @@ class Demo:
     @staticmethod
     def fake_output(command, failed):
         """What an invented command printed (the stage shows the end of it, core/call_activity.py)."""
+        if failed == "missing":
+            return "sh: 1: " + command.split()[0] + ": not found"
         if "pytest" in command or "test" in command:
             return "FAILED tests/test_core.py::test_edge - AssertionError\n1 failed, 8 passed in 0.42s" if failed else "9 passed in 0.38s"
         if "install" in command:
@@ -125,12 +128,12 @@ class Demo:
                 block = {"type": "text", "text": detail} if kind == "say" else {"type": "thinking", "thinking": ""}
                 lines.append({"type": "assistant", "timestamp": stamp, "message": {"content": [block]}})
         elif call["provider"] == CODEX:
-            item = ({"type": "CommandExecution", "command": ["/bin/sh", "-lc", detail], "exit_code": 1 if failed else 0,
+            item = ({"type": "CommandExecution", "command": ["/bin/sh", "-lc", detail], "exit_code": 127 if failed == "missing" else 1 if failed else 0,
                      "aggregated_output": self.fake_output(detail, failed), "duration": {"secs": 1, "nanos": 400_000_000}} if kind == "tool"
                     else {"type": "AgentMessage", "content": [{"type": "Text", "text": detail}]} if kind == "say" else {"type": "Reasoning"})
             lines.append({"timestamp": stamp, "type": "event_msg", "payload": {"type": "item_completed", "item": item}})
         else:
-            lines.append({"at": utc(at), "kind": kind, "name": name, "detail": detail, "error": failed})
+            lines.append({"at": utc(at), "kind": kind, "name": name, "detail": detail, "error": bool(failed)})
         with call["path"].open("a", encoding="utf-8") as fh:
             for line in lines:
                 fh.write(json.dumps(line, ensure_ascii=False) + "\n")

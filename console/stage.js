@@ -601,7 +601,7 @@ function eventText(e){return e.kind==='tool'?[e.name,e.detail]:e.kind==='say'?[T
 function stepMark(e){
   if(e.kind!=='tool'||!('running' in e))return null;
   return e.running?['▶','run',T('실행 중')]:e.unknown?['?','off',T('결과 없음 · 호출이 먼저 끝남')]:e.refused?['⛔','refused',T('Tribunal이 막음 · 승인 필요')]
-    :e.error?['✗','bad',e.exit!=null?T('실패 · 코드 {0}',e.exit):T('실패')]:['✓','ok',T('완료')];
+    :e.error?['✗','bad',e.exit!=null?T('실패 · 코드 {0}',e.exit):T('실패')]:e.nonzero?['○','nonzero',T('코드 {0}로 끝남',e.exit)]:['✓','ok',T('완료')];
 }
 function stepMeta(e){const m=stepMark(e);return m?[m[2],e.secs!=null?span1(e.secs):''].filter(Boolean).join(' · '):'';}
 function stepOutput(e,open){            // the end of what the command printed, as text
@@ -612,7 +612,7 @@ function paintSteps(){                  // 「지금」: the command running now
   const box=$('now-steps'),d=liveCall,ev=d&&d.found?d.events.filter(e=>stepMark(e)):[];
   if(!ev.length){box.hidden=true;box.replaceChildren();delete box.dataset.sig;return;}
   const cur=ev[ev.length-1],done=(cur.running?ev.slice(0,-1):ev).slice(-3).reverse();
-  const sig=JSON.stringify([d.id,ev.length,cur.running,cur.output,done.map(e=>[e.detail,e.error,e.refused,e.exit,e.secs,e.unknown])]);
+  const sig=JSON.stringify([d.id,ev.length,cur.running,cur.output,done.map(e=>[e.detail,e.error,e.refused,e.exit,e.nonzero,e.secs,e.unknown])]);
   box.hidden=false;if(box.dataset.sig===sig)return;box.dataset.sig=sig;
   const parts=[];
   if(cur.running){const now=el('div','','step-now');now.append(el('small',T('실행 중인 명령')),el('code','▶ '+cur.detail));
@@ -805,6 +805,7 @@ function paintRecord(){
     note=!d.found?(d.status==='RUNNING'?T('CLI가 아직 기록을 남기지 않았습니다. 곧 다시 확인합니다.'):T('이 호출의 내부 기록을 찾지 못했습니다. 이 기능이 생기기 전의 호출이거나, CLI가 기록을 남기지 않았거나, 기록 형식이 바뀐 경우입니다.'))
       :!shown.length?(callFilter==='error'?T('오류가 난 도구 호출이 없습니다.'):callFilter==='tool'?T('도구를 쓰지 않은 호출입니다.'):T('기록된 활동이 없습니다.'))
       :d.total>d.events.length?T('최근 {0}건만 표시합니다 (전체 {1}건).',d.events.length,d.total):'';
+    if(shown.some(e=>e.nonzero))note=[note,T('○ 0이 아닌 코드는 「찾지 못함」일 때도 나옵니다. 정말 문제인지는 출력 보기로 확인하세요.')].filter(Boolean).join('\n');
   }
   $('cp-note').textContent=note;
   $('cp-src').textContent=T('출처: ')+(d.sources||[]).map(x=>SRC_KO[x]||x).join(' · ')+T(' · 기록에 없는 값은 추정하지 않고 "기록 없음"으로 표시합니다.');

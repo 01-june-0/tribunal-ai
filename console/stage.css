@@ -433,7 +433,8 @@ body.broadcast #limit-alert,body[data-view="workshop"] #limit-alert{display:none
 #cp-events li.think{opacity:.6}
 #cp-events li.bad{background:rgba(255,107,122,.1)}
 #cp-events em{font-style:normal;font-size:var(--fs-xs);color:var(--bad)}
-#cp-note{margin:0;font-size:var(--fs-xs);color:var(--muted)}
+#cp-events li.ok em{color:var(--ok)}#cp-events li.nonzero em,#cp-events li.off em,#cp-events li.nonzero b{color:var(--muted)}#cp-events li.refused em{color:var(--warn)}#cp-events li.run em{color:var(--agy)}
+#cp-note{margin:0;font-size:var(--fs-xs);color:var(--muted);white-space:pre-line}
 #cp-note:empty{display:none}
 body.broadcast #call-panel,body.broadcast #now-doing{display:none}
 @media(max-width:760px){#call-panel{top:64px;left:10px;right:10px;bottom:10px;width:auto}#cp-events li{grid-template-columns:54px minmax(0,1fr) auto}#cp-events li b{grid-column:2}#cp-events li span{grid-column:2/-1}}
@@ -719,6 +720,6 @@ body.fresh-open #topbar{z-index:7}   /* the open 「새로 시작」 menu stays 
 #now-steps .step-list{list-style:none;margin:0;padding:0;display:grid;gap:2px}
 #now-steps .step-list li{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:6px;align-items:center}
 #now-steps .mark{text-align:center}
-#now-steps li.ok .mark{color:var(--ok)}#now-steps li.off .mark{color:var(--muted)}#now-steps li.bad .mark{color:#ff8a8a}#now-steps li.refused .mark{color:var(--warn)}
+#now-steps li.ok .mark{color:var(--ok)}#now-steps li.off .mark{color:var(--muted)}#now-steps li.bad .mark{color:#ff8a8a}#now-steps li.refused .mark{color:var(--warn)}#now-steps li.nonzero .mark{color:var(--muted)}
 .step-out{grid-column:1/-1;margin-top:2px}
 .step-out summary{cursor:pointer;color:var(--muted);font-size:var(--fs-sm)}

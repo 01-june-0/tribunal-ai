@@ -107,7 +107,8 @@ def test_codex_events(tmp_path, monkeypatch):
     ])
     events = ca.codex_events(path, cwd)
     assert [(e["kind"], e["detail"], e["error"]) for e in events] == [
-        ("think", "", False), ("tool", "cat a.py", False), ("tool", "false", True), ("say", "looks fine", False), ("done", "", False)]
+        ("think", "", False), ("tool", "cat a.py", False), ("tool", "false", False), ("say", "looks fine", False), ("done", "", False)]
+    assert events[2]["nonzero"] and events[2]["exit"] == 1        # `false` ran and ended with 1: shown apart, not an error
     assert "SECRET" not in json.dumps(events)                                     # the prompt is never copied
     # Since 2026-11-30 (user's choice) a shell command carries what it printed, its exit code and its time: that is
     # the command's own output, shown on this machine's console only.
@@ -308,7 +309,7 @@ def test_command_results_running_and_refused_commands(tmp_path, monkeypatch):
         for line in (active, done):
             fh.write(json.dumps(ca.summarize_agy_line(json.dumps(line), cwd)) + "\n")
     ev = ca.agy_events(7)
-    assert len(ev) == 1 and (ev[0]["exit"], ev[0]["error"], ev[0]["running"], ev[0]["output"]) == (1, True, False, "ls: /nope: No such file")
+    assert len(ev) == 1 and (ev[0]["exit"], ev[0]["error"], ev[0]["nonzero"], ev[0]["running"], ev[0]["output"]) == (1, False, True, False, "ls: /nope: No such file")
     # a command Tribunal's guard refused is marked as such, not as an ordinary failure
     e = ca._event(None, "tool", "Bash", "brew install x")
     ca._settle(e, "[Tribunal] `brew install x` was NOT run: it needs the user's approval (system_install).", error=True)
@@ -368,3 +369,24 @@ def test_antigravity_keeps_results_of_shell_commands_only(tmp_path, monkeypatch)
     nostep = {"event": "step_update", "step_update": {"state": "DONE", "step_type": "tool", "tool_name": "run_command",
                                                       "tool_info": {"output": "Command exited with code 0."}}}
     assert ca.summarize_agy_line(json.dumps(nostep)) is None
+
+
+def test_nonzero_exit_is_not_an_error():
+    """A command that ran and ended with 1..125 (`rg` finding nothing, `Test-Path` on a missing folder) is shown
+    apart and not counted as an error; one that could not run, was killed, or was refused still is."""
+    def settle(**kw):
+        e = ca._event(None, "tool", "exec", "x")
+        ca._settle(e, **kw)
+        return e["error"], e["nonzero"], e.get("exit")
+    assert settle(output="", exit_code=1) == (False, True, 1)                       # Codex / Antigravity
+    assert settle(output="", exit_code=0) == (False, False, 0)
+    assert settle(output="not found", exit_code=127) == (True, False, 127)          # could not run
+    assert settle(output="", exit_code=-9) == (True, False, -9)                     # killed
+    assert settle(output="", exit_code=126)[0] is True                              # could not run
+    assert settle(output="", exit_code=124)[:2] == (True, False)                    # timed out (Codex, `timeout`)
+    # Claude: is_error with the code in the text; the code is read even when the output is long
+    assert settle(output="Exit code 1\n" + "line\n" * 200, error=True) == (False, True, 1)
+    assert settle(output="Exit code 127\nbash: foo: command not found", error=True) == (True, False, 127)
+    assert settle(output="Command timed out after 2m", error=True) == (True, False, None)
+    assert settle(output="[Tribunal] `brew install x` was NOT run: needs approval", exit_code=1)[:2] == (True, False)
+    assert settle(output="9 passed", error=False) == (False, False, None)

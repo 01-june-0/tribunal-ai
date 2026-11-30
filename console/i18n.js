@@ -125,6 +125,8 @@ const EN={
   "결과 없음 · 호출이 먼저 끝남": "No result · the call ended first",
   "Tribunal이 막음 · 승인 필요": "Stopped by Tribunal · needs approval",
   "실패 · 코드 {0}": "Failed · code {0}",
+  "코드 {0}로 끝남": "Ended with code {0}",
+  "○ 0이 아닌 코드는 「찾지 못함」일 때도 나옵니다. 정말 문제인지는 출력 보기로 확인하세요.": "○ A code other than 0 also comes from finding nothing. Open the output to see whether it matters.",
   "출력 보기": "Show output",
   "실행 중인 명령": "Running now",
   "방금 끝난 명령": "Just finished",
