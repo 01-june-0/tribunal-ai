@@ -335,7 +335,7 @@ def test_the_result_card_has_its_own_run_button():
     card on the stage shows it first, both while the result waits and after it was applied."""
     assert "function runButton(ms){" in JS and "b.onclick=()=>tryRun(ms.deliverableRun)" in JS
     assert "seen.append(runButton(ms));if(followsOn(m,ms,state))seen.append(followButton(ms));seen.append(see)" in JS   # applied: before 변경 내용 보기
-    assert "if(ms.deliverableRun)row.append(runButton(ms));" in JS and "row.append(apply,more,drop)" in JS   # waiting: first
+    assert "if(ms.deliverableRun)row.append(runButton(ms));" in JS and "row.append(...[apply,put,more,drop].filter(Boolean))" in JS   # waiting: first
     # 「이어서 고치기」 only where the next request really starts (critic, 2026-11-30)
     assert "function followsOn(m,ms,state){const c=m.continueFrom;return c?c.mission_id===ms.id:state==='applied';}" in JS
 
@@ -349,3 +349,15 @@ def test_the_apply_switch_sits_under_the_input_and_saves_with_the_token():
         assert f'data-v="{v}"' in html
     assert "getJSON('/ops/apply')" in js and "fetch('/ops/apply',{method:'POST'" in js and "'X-Tribunal-Token':roleToken" in js
     assert "every(pollRoles,8000);\n  pollApply();" in js
+
+
+def test_the_result_card_offers_apply_with_the_files_named():
+    """B안 (Windows 2026-12-01): 「원본에 적용…」 sits on the card itself, not only inside 「변경 내용 보기」, and names
+    the files it writes before the same apply the panel sends."""
+    js = (CONSOLE / "stage.js").read_text(encoding="utf-8")
+    i18n = (CONSOLE / "i18n.js").read_text(encoding="utf-8")
+    body = js[js.index("async function applyFromCard("):js.index("// ------------------------------------------------------------------ approval")]
+    assert "T('원본에 적용…')" in js and "put.onclick=()=>applyFromCard(ms,state)" in js
+    assert "getJSON('/result?run_id='" in body and "changed_files" in body and "if(!confirm(ask))return null;" in body
+    assert "decideMission(ms.id,'apply',{on_conflict:state==='blocked'?'skip':'block',run_id:ms.deliverableRun})" in body
+    assert '"원본에 적용…"' in i18n and '"바뀌는 파일 {0}개"' in i18n

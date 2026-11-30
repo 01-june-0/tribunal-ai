@@ -228,8 +228,34 @@ def plan(run_id: str, rm=None) -> Dict[str, Any]:
     command, note = _real_python(command, root)
     if not note:
         command, note = _with_tk(command, root)
-    return {"found": True, "command": command, "kind": spec["kind"], "url": spec["url"], "open": spec["open"],
-            "where": where, "folder": str(root), "source": source, "note": note}
+    named = _named_port(command, spec["url"])
+    seen_as = [command] + ([named[0]] if named else [])
+    command, url, busy = _busy_port(command, spec["url"])
+    return {"found": True, "command": command, "kind": spec["kind"], "url": url, "open": spec["open"],
+            "where": where, "folder": str(root), "source": source, "note": note, "busy_port": busy,
+            "same_as": seen_as}         # the fixed port and the free one are one plan: the port may come free or be taken meanwhile
+
+
+def _busy_port(command: str, url: str):
+    """A fixed local port that something already serves becomes a free one (<port>): most often the window of an
+    earlier try that is still open, which would make this one fail at once (and its page is never opened, being
+    someone else's). Only a port the command itself names is changed. Returns (command, url, the busy port or None)."""
+    swapped = _named_port(command, url)
+    if not swapped or not _answers(url):
+        return command, url, None
+    return swapped
+
+
+def _named_port(command: str, url: str):
+    """(command, url, port) with the url's port, where the command names it, turned into <port>; None otherwise."""
+    where = _address(url) if url and PORT not in command else None
+    if not where:
+        return None
+    port = str(where[1])
+    named = re.compile(r"(?<=[\s:=])" + port + r"(?=\s|/|$)")
+    if not named.search(command):
+        return None
+    return named.sub(PORT, command), re.sub(r":" + port + r"(?=/|$)", ":" + PORT, url, count=1), int(port)
 
 
 _TK: Dict[str, bool] = {}
@@ -428,7 +454,7 @@ def start(run_id: str, expected_command: str, launcher: Optional[Callable[[str, 
     p = plan(run_id, rm=rm)
     if not p.get("found"):
         return {"status": "refused", "reason": p.get("reason", "nothing to start")}
-    if p["command"] != (expected_command or "") or (expected_folder is not None and expected_folder != p["where"] + ":" + p["folder"]):
+    if (expected_command or "") not in p.get("same_as", [p["command"]]) or (expected_folder is not None and expected_folder != p["where"] + ":" + p["folder"]):
         return {"status": "stale", "reason": "the plan changed since it was shown; look again"}
     folder = Path(p["folder"])
     if p["where"] == "copy":
@@ -438,8 +464,9 @@ def start(run_id: str, expected_command: str, launcher: Optional[Callable[[str, 
             return {"status": "refused", "reason": f"could not copy the result: {exc}"}
     port = _free_port() if PORT in p["command"] else None
     command = p["command"].replace(PORT, str(port)) if port is not None else p["command"]
+    page = p["url"].replace(PORT, str(port)) if port is not None and PORT in p["url"] else page_of(p["url"], p["open"], port)
     manual = {"status": "manual", "command": f"cd {shlex.quote(str(folder))} && {command}", "folder": str(folder)}
-    if (launcher or _open_terminal)(run_id, folder, command, page_of(p["url"], p["open"], port)):
+    if (launcher or _open_terminal)(run_id, folder, command, page):
         return {"status": "started", "where": p["where"], "folder": str(folder), "command": command}
     return manual                                    # e.g. Linux: desktops differ too much to open a terminal
 

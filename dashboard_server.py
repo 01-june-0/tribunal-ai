@@ -1983,6 +1983,7 @@ DASHBOARD_JS = r"""
       var where = p.where === 'copy' ? '적용 전 결과물의 임시 복사본' : '원본 프로젝트';
       var ask = '이 명령을 새 터미널 창에서 실행할까요?\n\n폴더: ' + where + '\n' + p.folder + '\n명령: ' + p.command
         + (p.command.indexOf('<port>') >= 0 ? '\n(<port>는 빈 포트로 바뀝니다)' : '')
+        + (p.busy_port ? '\n포트 ' + p.busy_port + '은 이미 다른 프로그램이 쓰고 있어 빈 포트로 바꿨습니다. 앞서 연 실행 창이 아직 열려 있을 수 있습니다.' : '')
         + (p.source === 'guess' ? '\n\n실행 방법은 파일을 보고 짐작한 것입니다.' : '')
         + (p.note && p.note.tk === 'switched' ? '\n\n이 컴퓨터의 ' + p.note.from + '에는 tkinter가 없어, tkinter가 있는 Python으로 바꿨습니다: ' + p.note.to
            : p.note && p.note.tk === 'old' ? '\n\n이 컴퓨터의 ' + p.note.from + '에는 tkinter가 없습니다. tkinter가 있는 Python은 ' + p.note.to + ' (Python ' + p.note.version + ')뿐인데, 앱은 Python ' + p.note.wants + '에 맞춰 만들어져 시작하자마자 오류가 날 수 있습니다.' + (p.note.fix ? '\n확실하게 하려면 터미널에서: ' + p.note.fix : '')

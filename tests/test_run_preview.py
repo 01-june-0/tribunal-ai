@@ -306,3 +306,34 @@ def test_a_page_already_served_by_something_else_is_not_opened(tmp_path, monkeyp
     assert rp._open_terminal("RUN-1", tmp_path, "npm run dev", "http://localhost:3000/") and calls and threads == []
     monkeypatch.setattr(rp, "_answers", lambda page: False)
     assert rp._open_terminal("RUN-1", tmp_path, "npm run dev", "http://localhost:3000/") and len(threads) == 1
+
+
+def test_a_fixed_port_still_held_by_an_earlier_try_becomes_a_free_one(tmp_path):
+    """Windows 2026-12-01: the window of the first try kept serving on 8000, so the second try failed at once and
+    its page was never opened. A port the command names that is already taken is swapped for a free one."""
+    import socket
+    held = socket.socket(); held.bind(("127.0.0.1", 0)); held.listen(16)
+    busy = held.getsockname()[1]
+    try:
+        rm = _RM(tmp_path)
+        (rm.wt / "main.py").unlink(); _write(rm.wt, {"index.html": "<p>hi</p>"})
+        run = {"command": f"{PY} -m http.server {busy} --bind 127.0.0.1", "kind": "web", "url": f"http://127.0.0.1:{busy}/"}
+        _write(rm.runs / "RUN-1", {"maker.json": json.dumps({"run": run})})
+        p = rp.plan("RUN-1", rm=rm)
+        assert p["busy_port"] == busy and p["command"] == f"{PY} -m http.server <port> --bind 127.0.0.1"
+        assert p["url"] == "http://127.0.0.1:<port>/"
+        seen = []
+        out = rp.start("RUN-1", p["command"], launcher=lambda rid, folder, command, page: seen.append((command, page)) or True, rm=rm)
+        command, page = seen[0]
+        port = command.split()[-3]
+        assert out["status"] == "started" and port.isdigit() and int(port) != busy and page == f"http://127.0.0.1:{port}/"
+        assert rp._busy_port(f"{PY} -m http.server 9 --bind 127.0.0.1", f"http://127.0.0.1:{busy}/")[2] is None   # not its own port
+        fixed = rp.start("RUN-1", run["command"], launcher=lambda *a: True, rm=rm)   # shown while the port was free
+        assert fixed["status"] == "started" and str(busy) not in fixed["command"]
+    finally:
+        held.close()
+    p = rp.plan("RUN-1", rm=rm)                                   # free again: the command stays as the Maker wrote it
+    assert p["busy_port"] is None and p["command"] == run["command"] and p["url"] == run["url"]
+    seen.clear()                                                  # shown while it was taken, started once it came free
+    assert rp.start("RUN-1", f"{PY} -m http.server <port> --bind 127.0.0.1", launcher=lambda rid, folder, command, page: seen.append(command) or True, rm=rm)["status"] == "started"
+    assert seen == [run["command"]]

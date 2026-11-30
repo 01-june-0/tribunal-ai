@@ -235,6 +235,28 @@ function applyMission(ms,state){
   return null;
 }
 
+// The card's 「원본에 적용…」: the same apply as the panel's, after naming the files it writes (the panel shows the lines).
+let cardAsking=false;                           // the file list is being fetched or the question is open: one at a time
+async function applyFromCard(ms,state){
+  if(deliveryBusy||cardAsking)return null;cardAsking=true;
+  const btn=$('mission-delivery').querySelector('[data-act="put"]');if(btn){btn.disabled=true;btn.textContent=T('처리 중…');}
+  try{
+    let d=null;try{d=await getJSON('/result?run_id='+encodeURIComponent(ms.deliverableRun));}catch(e){/* asked without the list */}
+    const known=!!(d&&!d.error&&d.apply_view&&d.worktree_exists!==false);   // otherwise the list is not claimed
+    const paths=known?(d.changed_files||[]).map(f=>f.path):null,clash=known?(d.apply_view.conflicts||[]):[];
+    const ask=(state==='blocked'?T('충돌한 파일은 건너뛰고 나머지 변경만 원본 프로젝트({0})에 적용할까요?',ms.project||'—'):T('이 작업의 결과물을 원본 프로젝트({0})에 적용할까요? 프로젝트의 파일이 바뀝니다.',ms.project||'—'))
+      +(paths?'\n\n'+T('바뀌는 파일 {0}개',paths.length)+(paths.length?':\n'+paths.slice(0,12).join('\n')+(paths.length>12?'\n'+T(' 외 {0}개',paths.length-12):''):''):'')
+      +(clash.length?'\n\n'+(state==='blocked'?T('충돌 {0}개',clash.length)+' · '+T('내가 고친 파일이라 적용하지 않습니다')
+        :T('충돌한 파일 {0}개가 있어 이번에는 아무 파일도 적용하지 않습니다. 한 번 더 누르면 충돌 파일만 건너뛰고 나머지를 적용합니다.',clash.length)):'');
+    if(!confirm(ask))return null;
+    cardAsking=false;
+    const out=await decideMission(ms.id,'apply',{on_conflict:state==='blocked'?'skip':'block',run_id:ms.deliverableRun});
+    const again=$('mission-delivery').querySelector('[data-act="put"]')||$('mission-delivery').querySelector('[data-act="view"]');
+    if(again&&!again.disabled)again.focus();
+    return out;
+  }finally{cardAsking=false;delete $('mission-delivery').dataset.sig;if(lastModel)paintDelivery(lastModel);}   // the button was changed by hand above
+}
+
 // ------------------------------------------------------------------ approval and "why it stopped", on the mission card
 const KO=!window.I18N||window.I18N.lang!=='en';
 let approvalBusy=false,approvalSaid='';
@@ -465,7 +487,7 @@ async function tryRun(runId){
     if(!p.found){notice(T('실행 방법을 찾지 못했습니다.'));return;}
     const where=p.where==='copy'?T('적용 전 결과물의 임시 복사본'):T('원본 프로젝트');
     const ask=T('이 명령을 새 터미널 창에서 실행할까요?')+'\n\n'+T('폴더: ')+where+'\n'+p.folder+'\n'+T('명령: ')+p.command
-      +(p.command.includes('<port>')?'\n'+T('(<port>는 빈 포트로 바뀝니다)'):'')+(p.source==='guess'?'\n\n'+T('실행 방법은 파일을 보고 짐작한 것입니다.'):'')+(p.note&&p.note.tk==='switched'?'\n\n'+T('이 컴퓨터의 {0}에는 tkinter가 없어, tkinter가 있는 Python으로 바꿨습니다: {1}',p.note.from,p.note.to):p.note&&p.note.tk==='old'?'\n\n'+T('이 컴퓨터의 {0}에는 tkinter가 없습니다. tkinter가 있는 Python은 {1} (Python {2})뿐인데, 앱은 Python {3}에 맞춰 만들어져 시작하자마자 오류가 날 수 있습니다.',p.note.from,p.note.to,p.note.version,p.note.wants)+(p.note.fix?'\n'+T('확실하게 하려면 터미널에서: {0}',p.note.fix):''):p.note&&p.note.tk==='missing'?'\n\n'+T('이 컴퓨터의 {0}에는 tkinter가 없고, tkinter가 있는 Python도 찾지 못했습니다. 창이 뜨지 않고 오류가 날 수 있습니다.',p.note.from)+(p.note.fix?'\n'+T('확실하게 하려면 터미널에서: {0}',p.note.fix):''):p.note&&p.note.python==='switched'?'\n\n'+T('이 컴퓨터에는 실행할 수 있는 {0} 명령이 없어(설치되지 않았거나 Microsoft Store 바로 가기뿐), Tribunal의 Python으로 실행합니다: {1}',p.note.from,p.note.to):'');
+      +(p.command.includes('<port>')?'\n'+T('(<port>는 빈 포트로 바뀝니다)'):'')+(p.busy_port?'\n'+T('포트 {0}은 이미 다른 프로그램이 쓰고 있어 빈 포트로 바꿨습니다. 앞서 연 실행 창이 아직 열려 있을 수 있습니다.',p.busy_port):'')+(p.source==='guess'?'\n\n'+T('실행 방법은 파일을 보고 짐작한 것입니다.'):'')+(p.note&&p.note.tk==='switched'?'\n\n'+T('이 컴퓨터의 {0}에는 tkinter가 없어, tkinter가 있는 Python으로 바꿨습니다: {1}',p.note.from,p.note.to):p.note&&p.note.tk==='old'?'\n\n'+T('이 컴퓨터의 {0}에는 tkinter가 없습니다. tkinter가 있는 Python은 {1} (Python {2})뿐인데, 앱은 Python {3}에 맞춰 만들어져 시작하자마자 오류가 날 수 있습니다.',p.note.from,p.note.to,p.note.version,p.note.wants)+(p.note.fix?'\n'+T('확실하게 하려면 터미널에서: {0}',p.note.fix):''):p.note&&p.note.tk==='missing'?'\n\n'+T('이 컴퓨터의 {0}에는 tkinter가 없고, tkinter가 있는 Python도 찾지 못했습니다. 창이 뜨지 않고 오류가 날 수 있습니다.',p.note.from)+(p.note.fix?'\n'+T('확실하게 하려면 터미널에서: {0}',p.note.fix):''):p.note&&p.note.python==='switched'?'\n\n'+T('이 컴퓨터에는 실행할 수 있는 {0} 명령이 없어(설치되지 않았거나 Microsoft Store 바로 가기뿐), Tribunal의 Python으로 실행합니다: {1}',p.note.from,p.note.to):'');
     if(!confirm(ask))return;
     const [r2,out]=await post('/ops/run-result',{run_id:runId,command:p.command,place:p.where+':'+p.folder});
     if(out.status==='started')notice(T('터미널 창에서 실행했습니다.'));
@@ -530,7 +552,7 @@ function paintDelivery(m){
   if(!box){box=el('div','','delivery');box.id='mission-delivery';$('mission-card').append(box);}
   const ms=m.mission,shown=!!(ms&&ms.deliverable&&ms.status!=='RUNNING');
   const state=shown?((ms.applied&&ms.applied.status)||ms.applyState||'pending'):'',[label,cls]=APPLY_KO[state]||[state,''];
-  const sig=JSON.stringify(shown?[ms.id,state,ms.applied&&ms.applied.files,ms.applied&&ms.applied.blocks,ms.source,deliveryBusy,ms.leftover,ms.continuedFrom,ms.applied&&ms.applied.together,followsOn(m,ms,state)]:[]);
+  const sig=JSON.stringify(shown?[ms.id,state,ms.applied&&ms.applied.files,ms.applied&&ms.applied.blocks,ms.source,deliveryBusy,cardAsking,ms.leftover,ms.continuedFrom,ms.applied&&ms.applied.together,followsOn(m,ms,state)]:[]);
   if(box.dataset.sig===sig)return;box.dataset.sig=sig;      // rebuilt only when something changed: a click or the focus is never lost to a poll
   const held=box.contains(document.activeElement)?document.activeElement.dataset.act:null;
   box.replaceChildren();if(!shown)return;
@@ -559,12 +581,16 @@ function paintDelivery(m){
     apply.onclick=()=>{if(ms.deliverableRun)openResult(ms);else applyMission(ms,state);};
     const more=el('button',T('이어서 진행'));more.type='button';more.dataset.act='extend';more.onclick=()=>decideMission(ms.id,'extend');
     const drop=el('button',T('폐기'));drop.type='button';drop.className='ghost';drop.dataset.act='discard';drop.onclick=()=>{if(confirm(T('이 작업의 결과물을 폐기할까요? 기록은 남습니다.')))decideMission(ms.id,'discard',ms.deliverableRun?{run_id:ms.deliverableRun}:{});};
-    for(const b of [apply,more,drop])b.disabled=deliveryBusy;
+    // 「원본에 적용…」 right on the card (Windows 2026-12-01: it was only inside 「변경 내용 보기」 and was not found);
+    // it lists the files that change before asking.
+    const put=ms.deliverableRun?el('button',deliveryBusy?T('처리 중…'):T('원본에 적용…')):null;
+    if(put){put.type='button';put.dataset.act='put';put.onclick=()=>applyFromCard(ms,state);}
+    for(const b of [apply,put,more,drop])if(b)b.disabled=deliveryBusy||cardAsking;
     if(ms.deliverableRun)row.append(runButton(ms));
     if(ms.deliverableRun&&followsOn(m,ms,state))row.append(followButton(ms));
-    row.append(apply,more,drop);box.append(row);
+    row.append(...[apply,put,more,drop].filter(Boolean));box.append(row);
     if(held){const again=row.querySelector('[data-act="'+held+'"]');if(again&&!again.disabled)again.focus();}
-    if(state==='blocked')box.append(el('small',ms.deliverableRun?T('"변경 내용 보기"에서 "원본에 적용"을 다시 누르면 충돌 파일만 건너뛰고 나머지를 적용합니다.'):T('"원본에 적용"을 다시 누르면 충돌 파일만 건너뛰고 나머지를 적용합니다.'),'ai-sub'));
+    if(state==='blocked')box.append(el('small',ms.deliverableRun?T('「원본에 적용…」을 다시 누르면 충돌 파일만 건너뛰고 나머지를 적용합니다.'):T('"원본에 적용"을 다시 누르면 충돌 파일만 건너뛰고 나머지를 적용합니다.'),'ai-sub'));
     else if(ms.status==='DONE'&&ms.deliverableRun)box.append(el('small',T('원본 프로젝트는 아직 그대로입니다. 변경 내용을 보고 정하세요.'),'ai-sub'));
   }
 }
