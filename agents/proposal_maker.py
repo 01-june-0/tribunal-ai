@@ -8,6 +8,7 @@ from pathlib import Path
 from agents.antigravity_maker import AntigravityMaker
 from core.bootstrap import prepare_project
 from core.cli_runner import ReadOnlyCliRunner, ProviderCallError
+from core.run_preview import RUN_SHELL
 from core.safety import SafetyPolicy
 from core.autopilot import required_output_path as autopilot_output
 from schemas.maker_result import MakerResultSchema
@@ -205,7 +206,7 @@ class ProposalMaker(AntigravityMaker):
                   'Return only changed files. No deletion operations. Stay within file and diff budgets. '
                   'ARCHITECT feedback and outstanding inspector findings in context must be resolved. '
                   "The project's Python is " + self._project_python_version(root) + '; platform is ' + sys.platform +
-                  '. Honor any project-specific runtime requirements in the ORDER.\nORDER:\n' + order.model_dump_json() +
+                  '. ' + RUN_SHELL + ' Honor any project-specific runtime requirements in the ORDER.\nORDER:\n' + order.model_dump_json() +
                   '\nREFERENCE DOCUMENTS:\n' + json.dumps(documents, ensure_ascii=False) +
                   '\nREFERENCE SOURCE FILES (read-only unless ORDER allows writes; omitted files are not necessarily absent):\n' + json.dumps(sources, ensure_ascii=False)
                   + ('\nWRITABLE FILES NOT SHOWN (too large for this prompt; they exist - do NOT rewrite or edit them): '

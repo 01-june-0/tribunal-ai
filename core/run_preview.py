@@ -25,6 +25,8 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Dict, List, Optional
 
 KINDS = ("web", "gui", "terminal")
+# How the Makers are told which shell runs their "run" command (the try-out window: a .cmd file on Windows).
+RUN_SHELL = ("The run command is run by cmd.exe, not PowerShell: no & call operator, $env: or single quotes; quote paths with double quotes." if os.name == "nt" else "The run command is run by /bin/sh.")
 MAX_COMMAND = 300
 MAX_COPY_FILES = 20_000
 OPEN_WAIT = 180.0                   # seconds a try-out server may take (npm install first) before the page is not opened
@@ -46,7 +48,7 @@ def clean_spec(raw: Any) -> Optional[Dict[str, str]]:
     if not isinstance(raw, dict):
         return None
     command = raw.get("command") if isinstance(raw.get("command"), str) else ""
-    command = command.strip()
+    command = _from_powershell(command.strip())
     if command and (len(command) > MAX_COMMAND or "\n" in command or "\r" in command or "\0" in command):
         return None
     opened = raw.get("open") if isinstance(raw.get("open"), str) else ""
@@ -59,6 +61,27 @@ def clean_spec(raw: Any) -> Optional[Dict[str, str]]:
         return None
     kind = raw.get("kind") if raw.get("kind") in KINDS else ("web" if url or opened else "terminal")
     return {"command": command, "kind": kind, "url": url, "open": opened}
+
+
+_PS_CALL = re.compile(r"""^&\s*(?:'([^']*)'|"([^"]*)"|([^\s'"&][^\s'"]*))(?=\s|$)(.*)$""", re.S)
+_PS_ARG = re.compile(r"""(?<=\s)'([^'"]*)'(?=\s|$)""")
+
+
+def _from_powershell(command: str) -> str:
+    """A Maker on Windows works in PowerShell and may write its call operator: `& 'C:\\...\\python.exe' -m http.server`.
+    The try-out runs the line in cmd (and sh elsewhere), where a leading & is a syntax error ("& was unexpected at this
+    time"). That form becomes `"C:\\...\\python.exe" -m http.server`, its single-quoted arguments double-quoted. Any
+    other command is left exactly as it was."""
+    m = _PS_CALL.match(command)
+    if not m:
+        return command
+    program = next(g for g in m.groups()[:3] if g is not None)
+    if not program:
+        return command
+    pct = (lambda t: t.replace("%", "%%")) if os.name == "nt" else (lambda t: t)   # a .cmd file expands %NAME%
+    # quoted only when it must be: a bare python / py stays bare so _real_python and _with_tk still see it
+    head = '"' + pct(program) + '"' if re.search(r"\s", program) else pct(program)
+    return head + _PS_ARG.sub(lambda a: '"' + pct(a.group(1)) + '"', m.group(4))
 
 
 def _relative_html(rel: str) -> bool:

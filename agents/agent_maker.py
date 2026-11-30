@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional
 from agents.proposal_maker import ProposalMaker
 from core import agent_guard
 from core.cli_runner import AgentCliRunner, ProviderCallError
+from core.run_preview import RUN_SHELL
 from core.env_utils import get_sanitized_env, run_capture
 from core.safety import SafetyPolicy
 from schemas.maker_result import MakerResultSchema
@@ -190,7 +191,7 @@ class AgentMaker(ProposalMaker):
             '"url":"http://127.0.0.1:PORT/ when it serves a page, else empty","open":"the .html file to show when no '
             'server is needed, else empty"}}\n'
             'Leave "run" out for a library or a change with nothing to start.\n'
-            f"Platform: {sys.platform}. Python for new environments: {python} "
+            f"Platform: {sys.platform}. {RUN_SHELL} Python for new environments: {python} "
             f"({self._project_python_version(root)}).\n"
             + ("The user APPROVED these commands that Tribunal refused earlier in this task; run them now where the task "
                "needs them: " + json.dumps(self.guard_allowed, ensure_ascii=False) + ". A command that needs a password "

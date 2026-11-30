@@ -12,6 +12,22 @@ from core import run_preview as rp
 PY = rp._python(Path('.no-venv-here'))          # what a bare Python is called here: python3, or python on Windows
 
 
+def test_a_powershell_call_becomes_a_line_cmd_and_sh_can_run():
+    # seen on Windows: the Maker wrote PowerShell's call operator and cmd said "& was unexpected at this time"
+    py = r"C:\Users\u\AppData\Roaming\uv\tools\tribunal-ai\Scripts\python.exe"
+    got = rp.clean_spec({"command": f"& '{py}' -m http.server 8000 --bind 127.0.0.1", "kind": "web"})
+    assert got["command"] == f'{py} -m http.server 8000 --bind 127.0.0.1'
+    assert rp._from_powershell("& python main.py") == "python main.py"          # still found by _real_python
+    assert rp._from_powershell('& "C:\\a b\\py.exe" main.py') == '"C:\\a b\\py.exe" main.py'
+    assert rp._from_powershell(r"& .\venv\Scripts\python.exe 'my game.py' --x 'y'") == \
+        r'.\venv\Scripts\python.exe "my game.py" --x "y"'
+    pct = "%%" if rp.os.name == "nt" else "%"
+    assert rp._from_powershell("& x '50%'") == f'x "50{pct}"'
+    for left in ("npm install && npm start", "python3 app.py 'a b'", "&& x", "& ''", "echo a & echo b"):
+        assert rp._from_powershell(left) == left                                  # anything else stays as it was
+    assert "cmd.exe" in rp.RUN_SHELL or "/bin/sh" in rp.RUN_SHELL
+
+
 def test_the_maker_run_field_is_kept_only_when_safe():
     ok = rp.clean_spec({"command": "npm run dev", "kind": "web", "url": "http://localhost:5173/", "open": ""})
     assert ok == {"command": "npm run dev", "kind": "web", "url": "http://localhost:5173/", "open": ""}

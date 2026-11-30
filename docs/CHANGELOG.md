@@ -295,6 +295,10 @@ Codex 로그아웃 → 로그인, 계정 변경, 작업 중 로그아웃 거절.
 
 - 명령 가로채기 보강(2026-11-27): Claude 실행 전 검사(hook)로 전체 경로 호출도 막음, 세 CLI의 실행 기록에서 막히지 않고 실행된 명령을 찾아 알림, 셸 문법 우회(if/then · env · timeout · eval · $(…) · `| sh` 등) 해석, 허락은 옵션 순서만 무시, sudo 안내, Tribunal의 Claude 호출은 사용자 `~/.claude` 설정을 읽지 않음, 새 기록 형식의 토큰 집계와 오류 분류. critic 지적 반영.
 
+### Windows 「실행해 보기」의 PowerShell 명령 (2026-11-30)
+
+- Windows에서 Maker가 PowerShell 호출 연산자로 실행 명령을 적으면(`& 'C:\…\python.exe' -m http.server …`) cmd 창이 「& was unexpected at this time」만 보이고 끝났음. `core/run_preview.py` `clean_spec`이 맨 앞 `&`를 떼고 작은따옴표를 큰따옴표로 바꿈(공백 있는 경로만 따옴표, `python`·`py`는 그대로 두어 Python 교체가 계속 동작, Windows에서는 `%`를 `%%`로). 이미 만든 결과에도 적용됨. 두 Maker 지시문에 실행 셸(cmd.exe / sh)을 알림. critic 지적 반영.
+
 ### 결과를 대화로 이어 고치기 (2026-11-30, 작업 목록 8)
 
 - 엔진은 전부터 적용 전 결과 위에서 다음 지시를 이어 만들었지만 화면에는 보이지 않았음. 입력창 위에 「↳ 이어 고칠 결과: … · 적용 전」 줄과 「✕ 원본에서 새로」(`/ops/start-from-project`), 결과 카드에 「이어서 고치기」(다음 지시가 실제로 시작하는 결과에만), 이어 만든 결과 카드에 「「…」 결과 위에서 이어 만듦 · 적용하면 앞 결과도 함께 들어갑니다」.
