@@ -29,6 +29,7 @@ KINDS = ("web", "gui", "terminal")
 RUN_SHELL = ("The run command is run by cmd.exe, not PowerShell: no & call operator, $env: or single quotes; quote paths with double quotes." if os.name == "nt" else "The run command is run by /bin/sh.")
 MAX_COMMAND = 300
 MAX_COPY_FILES = 20_000
+STOP_WAIT = 5.0                     # seconds a closed try-out window may take to end before it is killed
 OPEN_WAIT = 180.0                   # seconds a try-out server may take (npm install first) before the page is not opened
 PORT = "<port>"                     # the free port a static page is served on, chosen when it starts
 LOCAL_URL = re.compile(r"^http://(127\.0\.0\.1|localhost)(:\d{1,5})?(/[^\s\"'`$\\]*)?$")
@@ -230,18 +231,21 @@ def plan(run_id: str, rm=None) -> Dict[str, Any]:
         command, note = _with_tk(command, root)
     named = _named_port(command, spec["url"])
     seen_as = [command] + ([named[0]] if named else [])
-    command, url, busy = _busy_port(command, spec["url"])
+    earlier = running_tries()
+    command, url, busy = _busy_port(command, spec["url"], ours={t.get("port") for t in earlier})
     return {"found": True, "command": command, "kind": spec["kind"], "url": url, "open": spec["open"],
             "where": where, "folder": str(root), "source": source, "note": note, "busy_port": busy,
+            "earlier_tries": len(earlier),   # closed when this one starts, so their ports come free
             "same_as": seen_as}         # the fixed port and the free one are one plan: the port may come free or be taken meanwhile
 
 
-def _busy_port(command: str, url: str):
-    """A fixed local port that something already serves becomes a free one (<port>): most often the window of an
-    earlier try that is still open, which would make this one fail at once (and its page is never opened, being
-    someone else's). Only a port the command itself names is changed. Returns (command, url, the busy port or None)."""
+def _busy_port(command: str, url: str, ours=()):
+    """A fixed local port that something already serves becomes a free one (<port>): it would make this try fail at
+    once (and its page is never opened, being someone else's). A port an earlier try-out window of Tribunal's holds
+    (`ours`) stays: that window is closed before this one starts. Only a port the command itself names is changed.
+    Returns (command, url, the busy port or None)."""
     swapped = _named_port(command, url)
-    if not swapped or not _answers(url):
+    if not swapped or swapped[2] in ours or not _answers(url):
         return command, url, None
     return swapped
 
@@ -418,12 +422,14 @@ def page_of(url: str, opened: str, port: Optional[int]) -> str:
     return f"http://127.0.0.1:{port}/" + (opened or "") if port is not None else url
 
 
-def posix_script(folder: Path, command: str, page: str) -> str:
+def posix_script(folder: Path, command: str, page: str, pidfile: Optional[Path] = None) -> str:
     """The shell script the terminal runs. The command runs exactly as shown; the window waits at the end so an
-    error can be read."""
+    error can be read. With `pidfile` the script writes its own process number there, so Tribunal can close it."""
     opener = "open" if sys.platform == "darwin" else "xdg-open"
-    lines = ["#!/bin/sh", "# Tribunal AI: tries out a result. The command below is the one shown before it started.",
-             f"cd {shlex.quote(str(folder))} || exit 1",
+    lines = ["#!/bin/sh", "# Tribunal AI: tries out a result. The command below is the one shown before it started."]
+    if pidfile is not None:
+        lines.append(f"echo $$ > {shlex.quote(str(pidfile))}")
+    lines += [f"cd {shlex.quote(str(folder))} || exit 1",
              f"echo {shlex.quote('[Tribunal AI] 폴더 / folder: ' + str(folder))}",
              f"echo {shlex.quote('[Tribunal AI] 명령 / command: ' + command)}", "echo"]
     if page:
@@ -462,12 +468,20 @@ def start(run_id: str, expected_command: str, launcher: Optional[Callable[[str, 
             folder = _copy(folder)
         except OSError as exc:
             return {"status": "refused", "reason": f"could not copy the result: {exc}"}
+    with START_LOCK:                                 # two starts at once never both close and then both take the port
+        return _launch(run_id, p, folder, launcher)
+
+
+def _launch(run_id: str, p: Dict[str, Any], folder: Path, launcher) -> Dict[str, Any]:
+    closed = stop_tries()                            # one try at a time: the earlier window gives its port back
+    if closed:                                       # still taken by something else after all: a free port instead
+        p["command"], p["url"], _busy = _busy_port(p["command"], p["url"])
     port = _free_port() if PORT in p["command"] else None
     command = p["command"].replace(PORT, str(port)) if port is not None else p["command"]
     page = p["url"].replace(PORT, str(port)) if port is not None and PORT in p["url"] else page_of(p["url"], p["open"], port)
     manual = {"status": "manual", "command": f"cd {shlex.quote(str(folder))} && {command}", "folder": str(folder)}
     if (launcher or _open_terminal)(run_id, folder, command, page):
-        return {"status": "started", "where": p["where"], "folder": str(folder), "command": command}
+        return {"status": "started", "where": p["where"], "folder": str(folder), "command": command, "closed": closed}
     return manual                                    # e.g. Linux: desktops differ too much to open a terminal
 
 
@@ -475,15 +489,21 @@ def _open_terminal(run_id: str, folder: Path, command: str, page: str) -> bool:
     import subprocess
     from core.cli_accounts import _write_script
     name = f"try-{run_id[-12:]}-{time.strftime('%H%M%S')}"
+    port = (_address(page) or (None, None))[1] if page else None
     if sys.platform == "darwin":                     # a .command file opens in Terminal without asking for automation rights
-        path = _write_script(name + ".command", posix_script(folder, command, page), folder="run-scripts")
+        pidfile = _write_script(name + ".pid", "", folder="run-scripts")
+        path = _write_script(name + ".command", posix_script(folder, command, page, pidfile), folder="run-scripts")
         subprocess.run(["/usr/bin/open", str(path)], check=True, timeout=15, stdin=subprocess.DEVNULL,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        _remember_try({"run_id": run_id, "pidfile": str(pidfile), "script": str(path), "port": port})
         return True
     if os.name == "nt":
         path = _write_script(name + ".cmd", windows_script(folder, command, page), folder="run-scripts")
         taken = bool(page) and _answers(page)        # something else already serves there: never open its page
-        subprocess.Popen(["cmd", "/c", "start", "", "cmd", "/k", str(path)], stdin=subprocess.DEVNULL)
+        # A window of its own whose process Tribunal knows (no stdin given: the window's own keyboard, for pause).
+        # /c: the window ends with the script (after its pause), so it never stays as a prompt of the person's own.
+        window = subprocess.Popen(["cmd", "/c", str(path)], creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+        _remember_try({"run_id": run_id, "pid": getattr(window, "pid", None), "script": str(path), "port": port})
         if page and not taken:                       # cmd has no reliable delayed open, so Tribunal opens the page
             threading.Thread(target=_open_when_up, args=(page,), daemon=True, name="try-open-page").start()
         return True
@@ -528,3 +548,123 @@ def _open_when_up(page: str, wait: float = OPEN_WAIT, opener: Optional[Callable[
     except Exception:                                # no browser to open: the address is in the window
         return False
     return True
+
+
+# ------------------------------------------------------------------ the windows Tribunal opened
+
+TRIES_LOCK = threading.Lock()                       # the record file
+START_LOCK = threading.Lock()                       # closing the earlier windows and opening the next one
+PIDFILE_GRACE = 30.0                                # seconds a macOS window may take to write its number
+
+
+def _waiting(t: dict) -> bool:
+    """A macOS window opened just now that has not written its number yet: kept, it may still be starting."""
+    return bool(t.get("pidfile")) and not t.get("pid") and time.time() - float(t.get("at") or 0) < PIDFILE_GRACE
+
+
+def _tries_path() -> Path:
+    from core.db_path import get_db_path
+    return get_db_path().parent / "run-scripts" / "open-tries.json"
+
+
+def _read_tries() -> List[dict]:
+    try:
+        data = json.loads(_tries_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [t for t in data if isinstance(t, dict)] if isinstance(data, list) else []
+
+
+def _write_tries(tries: List[dict]) -> None:
+    path = _tries_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix="open-tries.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(tries, f)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def _process(t: dict):
+    """The window's process while it still runs, else None. A number the system has since given to another program
+    never counts: the process must also have started when the window did, running the script Tribunal wrote."""
+    import psutil
+    pid = t.get("pid")
+    if pid is None and t.get("pidfile"):
+        try:
+            pid = int(Path(t["pidfile"]).read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
+            return None
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0 or pid == os.getpid():
+        return None
+    try:
+        proc = psutil.Process(pid)
+        if t.get("created") is not None and abs(proc.create_time() - float(t["created"])) > 1:
+            return None
+        if not t.get("script") or not any(t["script"] in part for part in proc.cmdline()):
+            return None
+        if proc.status() == psutil.STATUS_ZOMBIE:
+            return None
+        return proc
+    except (psutil.Error, OSError, ValueError, TypeError):
+        return None
+
+
+def _remember_try(record: dict) -> None:
+    """Keep the window just opened, so the next try (or the console closing) can close it. Never fails a start."""
+    try:
+        import psutil
+        if record.get("pid") is not None:
+            record["created"] = psutil.Process(record["pid"]).create_time()
+        with TRIES_LOCK:
+            tries = [t for t in _read_tries() if _process(t) or _waiting(t)]
+            _write_tries(tries + [dict(record, at=time.time())])
+    except Exception:
+        pass
+
+
+def running_tries() -> List[dict]:
+    """The try-out windows Tribunal opened that still run."""
+    with TRIES_LOCK:
+        return [t for t in _read_tries() if _process(t)]
+
+
+def stop_tries(wait: float = STOP_WAIT) -> int:
+    """Close every try-out window Tribunal opened that still runs, with all that runs in it (the server holding a
+    fixed port). Nothing else is touched. Returns how many windows were closed."""
+    try:
+        import psutil
+    except ImportError:
+        return 0
+    with TRIES_LOCK:
+        tries = _read_tries()
+        if not tries:
+            return 0
+        found = [p for p in (_process(t) for t in tries) if p]
+        try:                                         # a window still starting stays known for the next time
+            _write_tries([t for t in tries if not _process(t) and _waiting(t)])
+        except OSError:
+            pass
+    procs = []
+    for proc in found:
+        try:
+            procs += proc.children(recursive=True)
+        except psutil.Error:
+            pass
+        procs.append(proc)
+    for proc in procs:
+        try:
+            proc.terminate()
+        except psutil.Error:
+            pass
+    _gone, alive = psutil.wait_procs(procs, timeout=wait)
+    for proc in alive:
+        try:
+            proc.kill()
+        except psutil.Error:
+            pass
+    psutil.wait_procs(alive, timeout=1)
+    return len(found)

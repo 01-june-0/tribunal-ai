@@ -144,6 +144,7 @@ const EN={
   "바뀌는 파일 {0}개": "{0} files change",
   "충돌한 파일 {0}개가 있어 이번에는 아무 파일도 적용하지 않습니다. 한 번 더 누르면 충돌 파일만 건너뛰고 나머지를 적용합니다.": "{0} conflicting file(s): nothing is applied this time. Press it again to skip only those files and apply the rest.",
   "「원본에 적용…」을 다시 누르면 충돌 파일만 건너뛰고 나머지를 적용합니다.": "Press 「Apply to the project…」 again to skip only the conflicting files and apply the rest.",
+  "앞서 연 실행 창 {0}개는 닫고 새로 실행합니다.": "The {0} try-out window(s) opened before will be closed first.",
   "포트 {0}은 이미 다른 프로그램이 쓰고 있어 빈 포트로 바꿨습니다. 앞서 연 실행 창이 아직 열려 있을 수 있습니다.": "Port {0} is already in use by another program, so a free port is used instead. A window from an earlier try may still be open.",
   "통과하지 못한 시도": "an attempt that did not pass",
   "다음 지시는 원본 프로젝트에서 시작합니다. 기다리던 결과는 그대로 남습니다.": "The next request starts from the project itself. The waiting result stays as it is.",

@@ -337,3 +337,100 @@ def test_a_fixed_port_still_held_by_an_earlier_try_becomes_a_free_one(tmp_path):
     seen.clear()                                                  # shown while it was taken, started once it came free
     assert rp.start("RUN-1", f"{PY} -m http.server <port> --bind 127.0.0.1", launcher=lambda rid, folder, command, page: seen.append(command) or True, rm=rm)["status"] == "started"
     assert seen == [run["command"]]
+
+
+_HOLDER = """
+import socket, subprocess, sys, time
+if sys.argv[1] == 'child':
+    s = socket.socket(); s.bind(('127.0.0.1', 0)); s.listen(16)
+    print(s.getsockname()[1], flush=True); time.sleep(120)
+else:
+    kid = subprocess.Popen([sys.executable, '-c', sys.argv[2], 'child', sys.argv[2]], stdout=subprocess.PIPE, text=True)
+    print(kid.stdout.readline().strip(), flush=True); time.sleep(120)
+"""
+
+
+def _window(marker):
+    """A stand-in for a try-out window: a process running `marker` (the script) whose child serves on a port."""
+    import subprocess, sys
+    proc = subprocess.Popen([sys.executable, "-c", _HOLDER, "parent", _HOLDER, marker], stdout=subprocess.PIPE, text=True)
+    return proc, int(proc.stdout.readline().strip())
+
+
+def test_an_earlier_try_window_is_closed_so_its_fixed_port_comes_free(tmp_path):
+    """Windows 2026-12-01 (follow-up): instead of moving to another port, the next try closes the window Tribunal
+    opened before - with the server running in it - and starts on the port the Maker chose."""
+    import psutil
+    proc, busy = _window(str(tmp_path / "try-1.cmd"))
+    try:
+        rp._remember_try({"run_id": "RUN-0", "pid": proc.pid, "script": str(tmp_path / "try-1.cmd"), "port": busy})
+        assert [t["port"] for t in rp.running_tries()] == [busy] and rp._answers(f"http://127.0.0.1:{busy}/")
+        rm = _RM(tmp_path)
+        (rm.wt / "main.py").unlink(); _write(rm.wt, {"index.html": "<p>hi</p>"})
+        run = {"command": f"{PY} -m http.server {busy} --bind 127.0.0.1", "kind": "web", "url": f"http://127.0.0.1:{busy}/"}
+        _write(rm.runs / "RUN-1", {"maker.json": json.dumps({"run": run})})
+        p = rp.plan("RUN-1", rm=rm)
+        assert p["busy_port"] is None and p["command"] == run["command"] and p["earlier_tries"] == 1   # ours: kept
+        seen = []
+        out = rp.start("RUN-1", p["command"], launcher=lambda rid, folder, command, page: seen.append((command, page)) or True, rm=rm)
+        assert out["status"] == "started" and out["closed"] == 1 and seen == [(run["command"], run["url"])]
+        proc.wait(timeout=10)
+        assert not rp._answers(f"http://127.0.0.1:{busy}/")                # the child server ended with its window
+        assert rp.running_tries() == [] and rp.plan("RUN-1", rm=rm)["earlier_tries"] == 0
+    finally:
+        for p in [proc] + [c for c in (psutil.Process(proc.pid).children(recursive=True) if proc.poll() is None else [])]:
+            p.kill()
+
+
+def test_only_the_windows_tribunal_opened_are_closed(tmp_path):
+    """A number the system gave to another program since, or a process running something else, is never touched."""
+    import psutil
+    proc, _port = _window(str(tmp_path / "someone-else.cmd"))
+    try:
+        rp._remember_try({"run_id": "RUN-0", "pid": proc.pid, "script": str(tmp_path / "try-1.cmd"), "port": 1})
+        rp._remember_try({"run_id": "RUN-0", "pid": proc.pid, "script": str(tmp_path / "someone-else.cmd"), "port": 2})
+        rp._write_tries([dict(t, created=t["created"] - 100) if t["port"] == 2 else t for t in rp._read_tries()])
+        assert rp.running_tries() == [] and rp.stop_tries() == 0 and proc.poll() is None
+    finally:
+        for p in psutil.Process(proc.pid).children(recursive=True) + [proc]:
+            p.kill()
+
+
+def test_the_macos_window_writes_its_number_for_tribunal():
+    text = rp.posix_script(Path("/w/p"), "npm run dev", "", Path("/data/run-scripts/try 1.pid"))
+    assert "echo $$ > '/data/run-scripts/try 1.pid'" in text.splitlines()[2]
+    assert "$$" not in rp.posix_script(Path("/w/p"), "npm run dev", "")
+
+
+def test_a_macos_window_is_found_by_the_number_it_writes(tmp_path, monkeypatch):
+    """critic: a window that has not written its number yet is kept (not dropped), and found once it has."""
+    import os, time
+    pidfile, script = tmp_path / "try-1.pid", tmp_path / "try-1.command"
+    pidfile.write_text("")
+    rp._remember_try({"run_id": "RUN-0", "pidfile": str(pidfile), "script": str(script), "port": 1})
+    assert rp.stop_tries() == 0 and len(rp._read_tries()) == 1                   # still starting: kept
+    proc, _port = _window(str(script))
+    try:
+        pidfile.write_text(f"{proc.pid}\n")
+        assert [t["port"] for t in rp.running_tries()] == [1]
+        assert rp.stop_tries() == 1 and proc.wait(timeout=10) is not None and rp._read_tries() == []
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    rp._write_tries([{"pidfile": str(pidfile), "script": str(script), "at": time.time() - 60}])
+    assert rp.stop_tries() == 0 and rp._read_tries() == []                       # never wrote it: given up
+
+
+def test_the_windows_window_is_its_own_and_ends_with_its_script(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(rp.os, "name", "nt")
+    monkeypatch.setattr(rp.sys, "platform", "win32")
+    monkeypatch.setattr(rp.subprocess, "Popen", lambda args, **k: calls.append((args, k)) or SimpleNamespace(pid=None))
+    import core.cli_accounts as ca
+    monkeypatch.setattr(ca, "_write_script", lambda name, text, folder: tmp_path / name)
+    kept = []
+    monkeypatch.setattr(rp, "_remember_try", kept.append)                         # Windows paths cannot be written here
+    assert rp._open_terminal("RUN-1", tmp_path, "python app.py", "")
+    (args, kwargs), = calls
+    assert args[:2] == ["cmd", "/c"] and "stdin" not in kwargs and "creationflags" in kwargs
+    assert kept == [{"run_id": "RUN-1", "pid": None, "script": args[2], "port": None}]

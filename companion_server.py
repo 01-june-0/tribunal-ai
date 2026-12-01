@@ -511,6 +511,11 @@ def run():
     finally:
         clear_runtime(tribunal_home())
         server.server_close()
+        try:                                    # the try-out windows it opened end with it (their ports come free)
+            from core import run_preview
+            run_preview.stop_tries()
+        except Exception:
+            pass
         print('Tribunal AI companion stopped (system stop)', flush=True)
 
 
