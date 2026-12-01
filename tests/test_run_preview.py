@@ -397,8 +397,10 @@ def test_only_the_windows_tribunal_opened_are_closed(tmp_path):
 
 
 def test_the_macos_window_writes_its_number_for_tribunal():
-    text = rp.posix_script(Path("/w/p"), "npm run dev", "", Path("/data/run-scripts/try 1.pid"))
-    assert "echo $$ > '/data/run-scripts/try 1.pid'" in text.splitlines()[2]
+    import shlex
+    pidfile = Path("/data/run-scripts/try 1.pid")
+    text = rp.posix_script(Path("/w/p"), "npm run dev", "", pidfile)
+    assert text.splitlines()[2] == "echo $$ > " + shlex.quote(str(pidfile))       # this system's separators
     assert "$$" not in rp.posix_script(Path("/w/p"), "npm run dev", "")
 
 
