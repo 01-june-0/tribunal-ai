@@ -726,6 +726,27 @@ body.fresh-open #topbar{z-index:7}   /* the open 「새로 시작」 menu stays 
 #np-dialog .np-actions button{height:34px;padding:0 14px;border-radius:8px;border:1px solid var(--line2);background:rgba(255,255,255,.06);color:var(--text);font:inherit;font-size:var(--fs-sm);cursor:pointer}
 #np-dialog .np-actions button.primary{background:#6aa5ff;border-color:#6aa5ff;color:#06101c;font-weight:700}
 #np-dialog .np-actions button:disabled{opacity:.6;cursor:default}
+/* 「git으로 내보내기」 (core/git_export.py): the same look as the new-project window */
+#gx-dialog{position:fixed;left:50%;top:12%;transform:translateX(-50%);z-index:60;width:min(520px,calc(100vw - 32px));max-height:80vh;overflow:auto;padding:20px 22px;border-radius:18px;display:grid;gap:8px}
+#gx-dialog[hidden]{display:none}
+#gx-dialog h3{margin:0 0 2px}
+#gx-dialog label,#gx-dialog .np-label{font-size:var(--fs-sm);color:var(--muted);margin:0}
+#gx-dialog input[type=text],#gx-dialog textarea{padding:8px 10px;border-radius:10px;border:1px solid var(--line2);background:#0b1020;color:var(--text);font:inherit}
+#gx-dialog textarea{resize:vertical;min-height:64px}
+#gx-dialog .gx-note,#gx-dialog .gx-base,#gx-files{margin:0;font-size:var(--fs-sm);color:var(--muted);overflow-wrap:anywhere}
+#gx-files summary{cursor:pointer}
+#gx-files ul{margin:4px 0 0;padding-left:18px;max-height:140px;overflow:auto;display:grid;gap:2px;overflow-wrap:anywhere}
+#gx-warn{margin:0;padding-left:18px;font-size:var(--fs-sm);color:#ffd27a;display:grid;gap:4px;overflow-wrap:anywhere}
+#gx-warn:empty{display:none}
+#gx-dialog .gx-check{display:flex;gap:8px;align-items:flex-start;color:var(--text)}
+#gx-dialog .gx-check[hidden]{display:none}
+#gx-error{margin:0;min-height:1.2em;font-size:var(--fs-sm);color:#ff8a8a;overflow-wrap:anywhere}
+#gx-dialog .np-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
+#gx-dialog .np-actions button{height:34px;padding:0 14px;border-radius:8px;border:1px solid var(--line2);background:rgba(255,255,255,.06);color:var(--text);font:inherit;font-size:var(--fs-sm);cursor:pointer}
+#gx-dialog .np-actions button.primary{background:#6aa5ff;border-color:#6aa5ff;color:#06101c;font-weight:700}
+#gx-dialog .np-actions button:disabled{opacity:.6;cursor:default}
+.delivery-export{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.delivery-export a{color:#9cc3ff;font-size:var(--fs-sm)}
 
 /* the Maker's commands: 「지금」 and the call record (core/call_activity.py) */
 #now-steps{display:grid;gap:6px;margin:2px 0 4px;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.03);font-size:var(--fs-sm);pointer-events:auto}

@@ -401,6 +401,37 @@ class CompanionHandler(d.DashboardHandler):
                 current = ''
             result = pick_folder(current)
             return self._send_json(result, 409 if 'error' in result else 200)
+        if self.path in ('/ops/export-plan', '/ops/export', '/ops/export-push-plan', '/ops/export-push'):
+            # 「git으로 내보내기」 (core/git_export.py): what a branch would hold, making it, and publishing it. The push
+            # is a separate request the page sends only after the person confirmed the remote and the branch.
+            try:
+                size = int(self.headers.get('Content-Length') or 0)
+                body = json.loads(self.rfile.read(size).decode('utf-8') or '{}') if 0 < size <= 16384 else {}
+            except (ValueError, OSError, UnicodeDecodeError):
+                body = {}
+            if not d.is_request_origin_allowed(self.headers, self.server.server_address[1])[0] or not self.authorized():
+                return self._send_json({'error': 'local authenticated request required'}, 403)
+            body = body if isinstance(body, dict) else {}
+            run_id = str(body.get('run_id') or '')
+            if not re.fullmatch(r'RUN-[A-Za-z0-9-]{1,80}', run_id):
+                return self._send_json({'error': 'run_id required'}, 400)
+            from core import git_export
+            try:
+                if self.path == '/ops/export-plan':
+                    return self._send_json(git_export.preview(run_id))
+                if self.path == '/ops/export-push-plan':
+                    return self._send_json(git_export.push_plan(run_id))
+                if self.path == '/ops/export':
+                    out = git_export.export_branch(run_id, str(body.get('branch') or ''), str(body.get('message') or ''), by='HUMAN',
+                                                   expected=str(body.get('expected') or '') or None)
+                else:
+                    remote = body.get('remote')
+                    out = git_export.push(run_id, pull_request=body.get('pull_request') is not False, by='HUMAN',
+                                          expected_remote=str(remote) if isinstance(remote, str) else None)
+            except Exception as exc:
+                out = {'status': 'failed', 'error': type(exc).__name__ + ': ' + str(exc)[:300]}
+            d.invalidate_status_cache()
+            return self._send_json(out, 200 if out.get('status') in ('exported', 'pushed') else 409)
         if self.path in ('/ops/run-plan', '/ops/run-result'):
             # "실행해 보기": the plan (what would run, where) and starting exactly that plan. Nothing starts without the
             # local token and the command the page showed; the server builds the plan again from its own records.

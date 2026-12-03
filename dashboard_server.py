@@ -1025,6 +1025,15 @@ def _continue_from_view() -> Optional[dict]:
             "passed": ((step.get("result") or {}).get("final_state")) == "PASS"}
 
 
+def _exported(run_id: Optional[str]) -> Optional[dict]:
+    """The branch a result was handed to with 「git으로 내보내기」, and where it was pushed (core/git_export.py)."""
+    try:
+        from core.git_export import card_view
+        return card_view(run_id)
+    except Exception:
+        return None
+
+
 def mission_view(m: dict, sm: Optional[StateMachine] = None, owners: Optional[dict] = None) -> dict:
     """One mission as the console and the bridge see it (status, steps, deliverable, apply state). owners: run id ->
     task, to name the earlier task this one continued from."""
@@ -1060,6 +1069,7 @@ def mission_view(m: dict, sm: Optional[StateMachine] = None, owners: Optional[di
             "leftover": sum(1 for s in m.get("steps", []) if s.get("run_id") and _run_has_worktree(s["run_id"])), "closed": bool(m.get("closed")),
             "settling": m.get("status") != "RUNNING" and _ACTIVE_PROJECTS.get(_project_key(m.get("project_path") or "")) == m["mission_id"],
             "applied": applied, "apply_state": (applied or {}).get("status") or ("pending" if deliverable_run_id(m) and m.get("status") != "RUNNING" else None),
+            "exported": _exported(deliverable_run_id(m)),
             "continued_from": {"mission_id": before["mission_id"], "goal": (before.get("goal") or "")[:200]}
                               if before and before is not m else None,
             "created_at": m.get("created_at"), "updated_at": m.get("updated_at")}

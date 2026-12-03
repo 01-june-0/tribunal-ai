@@ -167,4 +167,19 @@
   <p id="np-error" role="alert"></p>
   <div class="np-actions"><button type="button" id="np-cancel">취소</button><button type="button" id="np-ok" class="primary">만들고 시작</button></div>
 </section>
+<section id="gx-dialog" class="glass" role="dialog" aria-modal="true" aria-labelledby="gx-title" hidden>
+  <h3 id="gx-title">git으로 내보내기</h3>
+  <p class="gx-note">현재 커밋 위에 새 브랜치를 만들고 AI가 바꾼 파일만 커밋합니다. 지금 작업 폴더와 브랜치는 그대로입니다.</p>
+  <label for="gx-branch">브랜치</label>
+  <input type="text" id="gx-branch" maxlength="200" autocomplete="off" spellcheck="false">
+  <p class="np-label">기준</p>
+  <p class="gx-base"><code id="gx-base">—</code></p>
+  <label for="gx-message">커밋 메시지</label>
+  <textarea id="gx-message" rows="3" maxlength="5000" spellcheck="false"></textarea>
+  <div id="gx-files" class="gx-note"></div>
+  <ul id="gx-warn"></ul>
+  <label class="gx-check" id="gx-push-row"><input type="checkbox" id="gx-push"> <span id="gx-push-label"></span></label>
+  <p id="gx-error" role="alert"></p>
+  <div class="np-actions"><button type="button" id="gx-cancel">취소</button><button type="button" id="gx-ok" class="primary">내보내기</button></div>
+</section>
 </body></html>

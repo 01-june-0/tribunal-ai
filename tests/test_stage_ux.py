@@ -335,7 +335,7 @@ def test_the_result_card_has_its_own_run_button():
     card on the stage shows it first, both while the result waits and after it was applied."""
     assert "function runButton(ms){" in JS and "b.onclick=()=>tryRun(ms.deliverableRun)" in JS
     assert "seen.append(runButton(ms));if(followsOn(m,ms,state))seen.append(followButton(ms));seen.append(see)" in JS   # applied: before 변경 내용 보기
-    assert "if(ms.deliverableRun)row.append(runButton(ms));" in JS and "row.append(...[apply,put,more,drop].filter(Boolean))" in JS   # waiting: first
+    assert "if(ms.deliverableRun)row.append(runButton(ms));" in JS and "row.append(...[apply,put,out,more,drop].filter(Boolean))" in JS   # waiting: first
     # 「이어서 고치기」 only where the next request really starts (critic, 2026-11-30)
     assert "function followsOn(m,ms,state){const c=m.continueFrom;return c?c.mission_id===ms.id:state==='applied';}" in JS
 
