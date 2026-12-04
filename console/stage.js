@@ -508,17 +508,23 @@ const GX_BLOCK={'branch name is empty':T('브랜치 이름을 입력해 주세�
   'the project has no commit yet':T('프로젝트에 아직 커밋이 없습니다.'),'the current commit already has every file of this result':T('현재 커밋에 이 결과의 파일이 이미 모두 있습니다.'),
   'this result has not been exported to a branch':T('아직 브랜치로 내보내지 않았습니다.'),'the project has no remote to push to':T('올릴 원격 저장소가 없습니다.'),
   'the project or the result changed since the window was opened':T('창을 연 뒤 프로젝트나 결과가 바뀌었습니다. 다시 열어 확인해 주세요.'),
-  'the branch was changed after the export':T('내보낸 뒤 브랜치가 바뀌었습니다. 다시 내보내 주세요.'),'the remote changed since you were asked':T('확인한 뒤 원격 저장소 설정이 바뀌었습니다. 다시 눌러 주세요.')};
+  'the branch was changed after the export':T('내보낸 뒤 브랜치가 바뀌었습니다. 다시 내보내 주세요.'),
+  'the project is not on a branch':T('프로젝트가 브랜치 위에 있지 않습니다(detached HEAD). 브랜치로 옮긴 뒤 다시 눌러 주세요.'),
+  'git is busy in this project (index.lock)':T('다른 git 작업이 진행 중입니다(index.lock). 끝난 뒤 다시 눌러 주세요.'),
+  'the record of what was applied is missing':T('무엇을 적용했는지 기록이 없어 커밋할 수 없습니다.'),
+  'no applied file is left to commit unchanged':T('적용한 그대로 남은 파일이 없습니다. 모두 적용한 뒤 고쳤거나 따로 스테이징했습니다.'),
+  'the branch moved while committing; nothing was changed':T('커밋하는 사이 브랜치가 바뀌어 아무것도 바꾸지 않았습니다. 다시 눌러 주세요.'),
+  'the branch no longer holds the commit':T('브랜치에 그 커밋이 더 이상 없습니다.'),'could not read the project\'s index':T('프로젝트의 git 인덱스를 읽지 못했습니다.'),'the remote changed since you were asked':T('확인한 뒤 원격 저장소 설정이 바뀌었습니다. 다시 눌러 주세요.')};
 function gxText(list){return (list||[]).map(b=>GX_BLOCK[b]||blockText([b])).join(' ');}
 async function gxPost(path,body){if(!roleToken)await pollRoles();
   const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Tribunal-Token':roleToken||''},body:JSON.stringify(body)});
   const out=await r.json().catch(()=>({}));if(r.status===403)throw Error(T('잠시 뒤 다시 눌러 주세요.'));return out;}
 function safeLink(url,label){if(!/^https:\/\/github\.com\//.test(url||''))return null;const a=el('a',label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a;}
 function exportLine(ms){
-  const x=ms.exported,row=el('div','','delivery-export');
-  row.append(el('small','↳ '+T('브랜치 {0}에 내보냄',x.branch)+(x.pushed?' · '+T('{0}에 올림',x.remote||'remote'):''),'ai-sub'));
-  if(x.pushed){const a=safeLink(x.pr_url,T('PR 보기'))||safeLink(x.compare_url,T('PR 만들기 화면'));if(a)row.append(a);}
-  else{const b=el('button',exportBusy?T('처리 중…'):T('올리고 PR 만들기…'));b.type='button';b.className='ghost';b.dataset.act='push';
+  const x=ms.exported,row=el('div','','delivery-export'),here=x.mode==='current_branch';
+  row.append(el('small','↳ '+(here?T('{0}에 커밋함 ({1})',x.branch,x.commit):T('브랜치 {0}에 내보냄',x.branch))+(x.pushed?' · '+T('{0}에 올림',x.remote||'remote'):''),'ai-sub'));
+  if(x.pushed){const a=here?safeLink(x.compare_url,T('커밋 보기')):safeLink(x.pr_url,T('PR 보기'))||safeLink(x.compare_url,T('PR 만들기 화면'));if(a)row.append(a);}
+  else{const b=el('button',exportBusy?T('처리 중…'):here?T('올리기…'):T('올리고 PR 만들기…'));b.type='button';b.className='ghost';b.dataset.act='push';
     b.disabled=exportBusy||deliveryBusy;b.onclick=()=>pushExport(ms);row.append(b);}
   return row;
 }
@@ -530,6 +536,8 @@ function paintGxWarn(p){
   if(p.user_edits_not_included_count)add(T('작업이 바탕으로 삼은 커밋하지 않은 내 변경 {0}개는 이 브랜치에 들어가지 않습니다: {1}',p.user_edits_not_included_count,few('user_edits_not_included')));
   if(p.conflicts_count)add(T('작업을 시작한 뒤 내가 고친 파일은 빠집니다: {0}',few('conflicts')));
   if(p.deleted_not_included_count)add(T('AI가 지운 파일은 커밋하지 않습니다: {0}',few('deleted_not_included')));
+  if(p.changed_since_applied_count)add(T('적용한 뒤 내가 고친 파일은 빠집니다: {0}',few('changed_since_applied')));
+  if(p.staged_differently_count)add(T('내가 다른 내용으로 스테이징해 둔 파일은 빠집니다: {0}',few('staged_differently')));
   if(p.remote&&p.remote.unpublished)add(T('올리면 {0}에 아직 없는 지금 브랜치의 커밋 {1}개도 함께 공개됩니다: {2}',p.remote.name,p.remote.unpublished,(p.remote.unpublished_log||[]).join(' · ')));
   if(p.existing&&p.existing.branch)add(T('이미 브랜치 {0}(으)로 내보낸 결과입니다.',p.existing.branch));
 }
@@ -547,15 +555,22 @@ async function openExport(ms){
   catch(e){notice(T('요청 실패 · ')+e.message);}
   finally{exportBusy=false;if(lastModel)paintDelivery(lastModel);}
   if(!p)return;
-  if(!p.branch){notice(T('내보낼 수 없습니다 · ')+(gxText(p.blocks)||p.error||''));return;}
+  const here=p.mode==='current_branch';         // an applied result: committed to the branch the person is on
+  if(!p.branch){notice((here?T('커밋할 수 없습니다 · '):T('내보낼 수 없습니다 · '))+(gxText(p.blocks)||p.error||''));return;}
   gxRun=ms.deliverableRun;gxPlan=p;gxOpener=document.activeElement;
+  $('gx-title').textContent=here?T('git으로 커밋'):T('git으로 내보내기');
+  $('gx-intro').textContent=here?T('원본에 적용한 파일을 지금 브랜치에 커밋합니다. 적용한 뒤 내가 고친 파일과 내가 따로 스테이징한 파일은 넣지 않고, 다른 변경은 그대로 둡니다.')
+    :T('현재 커밋 위에 새 브랜치를 만들고 AI가 바꾼 파일만 커밋합니다. 지금 작업 폴더와 브랜치는 그대로입니다.');
+  $('gx-branch-label').hidden=$('gx-branch').hidden=here;
+  $('gx-base-label').textContent=here?T('커밋할 브랜치'):T('기준');
+  $('gx-ok').textContent=here?T('커밋'):T('내보내기');
   $('gx-branch').value=p.branch;$('gx-message').value=p.message||'';
   $('gx-base').textContent=(p.base.branch||T('(브랜치 아님)'))+' · '+p.base.commit+(p.identity?' · '+T('작성자 {0}',p.identity.name+' <'+p.identity.email+'>'):'');
   gxFiles(p);paintGxWarn(p);
   const r=p.remote||{},row=$('gx-push-row');row.hidden=!r.name;$('gx-push').checked=false;
-  $('gx-push-label').textContent=!r.name?'':r.github&&p.gh?T('{0}에 올리고 초안 PR 만들기',r.name):r.github?T('{0}에 올리기 (gh가 없어 PR은 GitHub 화면에서 만듭니다)',r.name):T('{0}에 올리기',r.name);
+  $('gx-push-label').textContent=!r.name?'':here?T('커밋한 뒤 {0}의 {1}에 올리기',r.name,r.target):r.github&&p.gh?T('{0}에 올리고 초안 PR 만들기',r.name):r.github?T('{0}에 올리기 (gh가 없어 PR은 GitHub 화면에서 만듭니다)',r.name):T('{0}에 올리기',r.name);
   $('gx-error').textContent=p.ok?'':gxText(p.blocks);$('gx-ok').disabled=!p.ok;
-  $('gx-dialog').hidden=false;$('gx-branch').focus();
+  $('gx-dialog').hidden=false;(here?$('gx-message'):$('gx-branch')).focus();
 }
 function closeExport(){$('gx-dialog').hidden=true;gxRun=null;gxPlan=null;if(gxOpener&&gxOpener.isConnected)gxOpener.focus();}
 function pushAsk(branch,remote,count,extra,log){return T('브랜치 {0}을(를) 원격 {1}에 올릴까요?',branch,remote)+'\n\n'+T('커밋한 파일 {0}개가 그 저장소를 볼 수 있는 사람에게 공개됩니다.',count)
@@ -570,7 +585,7 @@ async function pushExport(ms){
   exportBusy=true;if(lastModel)paintDelivery(lastModel);
   try{const q=await gxPost('/ops/export-push-plan',{run_id:ms.deliverableRun});      // where it goes and what else goes with it
     if(!q.ok){notice(T('올릴 수 없습니다 · ')+gxText(q.blocks));return;}
-    if(!confirm(pushAsk(q.branch,q.remote,q.file_count,q.unpublished,q.unpublished_log)))return;
+    if(!confirm(pushAsk(q.target||q.branch,q.remote,q.file_count,q.unpublished,q.unpublished_log)))return;
     const r=await gxPost('/ops/export-push',{run_id:ms.deliverableRun,pull_request:true,remote:q.remote});notice(pushSaid(r));Trinity.pulse(r.status==='pushed'?PULSE.ok:PULSE.warn);}
   catch(e){notice(T('요청 실패 · ')+e.message);}
   finally{exportBusy=false;delete $('mission-delivery').dataset.sig;await pollActivity();if(lastModel)paintDelivery(lastModel);}
@@ -588,19 +603,21 @@ function setupExport(){
   $('gx-branch').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)$('gx-ok').click();};
   $('gx-ok').onclick=async()=>{
     if(exportBusy||!gxRun||!gxPlan)return;
-    const run=gxRun,plan=gxPlan,branch=$('gx-branch').value.trim(),message=$('gx-message').value.trim(),push=!$('gx-push-row').hidden&&$('gx-push').checked;
-    if(!branch){$('gx-error').textContent=GX_BLOCK['branch name is empty'];$('gx-branch').focus();return;}
+    const run=gxRun,plan=gxPlan,here=plan.mode==='current_branch',branch=$('gx-branch').value.trim(),message=$('gx-message').value.trim(),push=!$('gx-push-row').hidden&&$('gx-push').checked;
+    if(!branch&&!here){$('gx-error').textContent=GX_BLOCK['branch name is empty'];$('gx-branch').focus();return;}
     if(!message){$('gx-error').textContent=GX_BLOCK['commit message is empty'];$('gx-message').focus();return;}
-    if(push&&!confirm(pushAsk(branch,plan.remote.name,plan.file_count,plan.remote.unpublished,plan.remote.unpublished_log)))return;
+    if(push&&!confirm(pushAsk(here?plan.remote.target:branch,plan.remote.name,plan.file_count,plan.remote.unpublished,plan.remote.unpublished_log)))return;
     exportBusy=true;$('gx-ok').disabled=true;$('gx-ok').textContent=T('처리 중…');
     try{const r=await gxPost('/ops/export',{run_id:run,branch,message,expected:plan.fingerprint||''});
-      if(r.status!=='exported'){$('gx-error').textContent=gxText(r.blocks)||r.error||r.status||'';return;}
+      if(r.status!=='exported'&&r.status!=='committed'){$('gx-error').textContent=gxText(r.blocks)||r.error||r.status||'';return;}
       closeExport();
-      if(!push){notice(T('브랜치 {0}에 파일 {1}개를 커밋했습니다. 원본 폴더는 그대로입니다.',r.branch,r.file_count));Trinity.pulse(PULSE.ok);return;}
-      notice(T('브랜치 {0}에 커밋했습니다. 원격에 올리는 중…',r.branch));
+      const said=here?T('{0}에 파일 {1}개를 커밋했습니다.',r.branch,r.file_count)+(r.index_fix?' '+T('커밋은 했지만 그 파일들의 스테이징 상태를 맞추지 못했습니다. 터미널에서 다음을 실행하면 그 파일만 맞춰집니다: {0}',r.index_fix):'')
+        :T('브랜치 {0}에 파일 {1}개를 커밋했습니다. 원본 폴더는 그대로입니다.',r.branch,r.file_count);
+      if(!push){notice(said);Trinity.pulse(PULSE.ok);return;}
+      notice(here?said+' '+T('원격에 올리는 중…'):T('브랜치 {0}에 커밋했습니다. 원격에 올리는 중…',r.branch));
       const q=await gxPost('/ops/export-push',{run_id:run,pull_request:true,remote:plan.remote.name});notice(pushSaid(q));Trinity.pulse(q.status==='pushed'?PULSE.ok:PULSE.warn);}
     catch(e){$('gx-error').textContent=T('요청 실패 · ')+e.message;}
-    finally{exportBusy=false;$('gx-ok').disabled=false;$('gx-ok').textContent=T('내보내기');
+    finally{exportBusy=false;$('gx-ok').disabled=false;$('gx-ok').textContent=here?T('커밋'):T('내보내기');
       const box=$('mission-delivery');if(box)delete box.dataset.sig;await pollActivity();if(lastModel)paintDelivery(lastModel);}
   };
 }
@@ -674,7 +691,11 @@ function paintDelivery(m){
   if(state==='blocked'&&ms.applied&&ms.applied.blocks)box.append(el('small',blockText(ms.applied.blocks).slice(0,220),'ai-sub'));
   let seen=null;                               // what was applied stays readable: it is kept at the moment of applying
   if(state==='applied'&&ms.deliverableRun){seen=el('div','','delivery-actions');const see=el('button',T('변경 내용 보기'));see.type='button';see.className='ghost';see.dataset.act='view';
-    see.onclick=()=>openResult(ms);seen.append(runButton(ms));if(followsOn(m,ms,state))seen.append(followButton(ms));seen.append(see);box.append(seen);if(held==='view')see.focus();else if(held&&seen.querySelector('[data-act="'+held+'"]'))seen.querySelector('[data-act="'+held+'"]').focus();}
+    see.onclick=()=>openResult(ms);seen.append(runButton(ms));if(followsOn(m,ms,state))seen.append(followButton(ms));seen.append(see);
+    // 「git으로 커밋…」: the applied files, as the apply wrote them, committed to the current branch (core/git_export.py)
+    if(!(ms.exported&&ms.exported.mode==='current_branch')){const c=el('button',exportBusy?T('처리 중…'):T('git으로 커밋…'));c.type='button';c.className='ghost';c.dataset.act='export';
+      c.title=T('적용한 파일을 지금 브랜치에 커밋합니다. 적용한 뒤 내가 고친 파일은 넣지 않습니다.');c.disabled=exportBusy||deliveryBusy;c.onclick=()=>openExport(ms);seen.append(c);}
+    box.append(seen);if(held==='view')see.focus();else if(held&&seen.querySelector('[data-act="'+held+'"]'))seen.querySelector('[data-act="'+held+'"]').focus();}
   if(state==='applied'&&ms.leftover){          // kept on purpose: the AIs' version of a skipped file exists only in there
     const skipped=((ms.applied||{}).skipped_conflicts||[]).map(c=>c.path).filter(Boolean);
     box.insertBefore(el('small',T('건너뛴 파일의 AI 버전이 작업 사본에 남아 있습니다.')+(skipped.length?' '+skipped.slice(0,6).join(', '):''),'ai-sub'),seen);

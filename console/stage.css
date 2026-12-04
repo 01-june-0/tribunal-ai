@@ -728,7 +728,7 @@ body.fresh-open #topbar{z-index:7}   /* the open 「새로 시작」 menu stays 
 #np-dialog .np-actions button:disabled{opacity:.6;cursor:default}
 /* 「git으로 내보내기」 (core/git_export.py): the same look as the new-project window */
 #gx-dialog{position:fixed;left:50%;top:12%;transform:translateX(-50%);z-index:60;width:min(520px,calc(100vw - 32px));max-height:80vh;overflow:auto;padding:20px 22px;border-radius:18px;display:grid;gap:8px}
-#gx-dialog[hidden]{display:none}
+#gx-dialog[hidden],#gx-dialog [hidden]{display:none}
 #gx-dialog h3{margin:0 0 2px}
 #gx-dialog label,#gx-dialog .np-label{font-size:var(--fs-sm);color:var(--muted);margin:0}
 #gx-dialog input[type=text],#gx-dialog textarea{padding:8px 10px;border-radius:10px;border:1px solid var(--line2);background:#0b1020;color:var(--text);font:inherit}

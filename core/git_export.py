@@ -15,6 +15,14 @@ name (user.name / user.email of the project); `commit-tree` does not run the pro
 Pushing is a separate, explicit step: it publishes the branch. A draft pull request is opened with the GitHub CLI when
 the remote is on github.com and `gh` is installed; otherwise the branch is only pushed and a compare address is given.
 Nothing here signs in to anything: when `gh` is not signed in, the push stands and the error is reported.
+
+A result already APPLIED to the project has no worktree left, and its files sit in the working copy as uncommitted
+changes. 「git으로 커밋」 commits those files to the branch the person is on (user's choice, 2026-12-04): only files
+whose content is still exactly what the apply wrote (result_manifest.json), and not one whose index entry the person
+staged differently. The commit is made through a temporary index as above; the branch is moved with a compare-and-swap
+on its old value, and then only those paths' entries of the real index are set to the committed content, so they read
+as clean and nothing else the person staged changes. A push then sends that commit to the branch's upstream (never
+forced); there is no pull request in this mode.
 """
 from __future__ import annotations
 
@@ -194,7 +202,8 @@ def card_view(run_id: Optional[str]) -> Optional[Dict[str, Any]]:
     if not rec:
         return None
     pushed = rec.get("pushed") or {}
-    return {"branch": rec.get("branch"), "files": rec.get("file_count", len(rec.get("files") or [])), "pushed": bool(pushed.get("at")),
+    return {"branch": rec.get("branch"), "mode": rec.get("mode", "branch"), "commit": (rec.get("commit") or "")[:7],
+            "files": rec.get("file_count", len(rec.get("files") or [])), "pushed": bool(pushed.get("at")),
             "remote": pushed.get("remote"), "pr_url": pushed.get("pr_url"), "compare_url": pushed.get("compare_url")}
 
 
@@ -249,9 +258,11 @@ def preview(run_id: str, rm=None) -> Dict[str, Any]:
     """For the export window: what would be committed, on top of what, under which name, and where a push would go."""
     from core.result_manager import ResultManager
     rm = rm or ResultManager()
+    if _applied(rm, run_id):
+        return _applied_preview(rm, run_id)
     plan = _plan(rm, run_id)
     proj = plan.get("project_path") or ""
-    out = {"ok": plan["ok"], "blocks": plan["blocks"], "run_id": run_id, "existing": load_record(run_id),
+    out = {"ok": plan["ok"], "blocks": plan["blocks"], "run_id": run_id, "existing": load_record(run_id), "mode": "branch",
            "files": [{"path": m["path"], "type": m["type"]} for m in plan.get("manifest") or []][:FILES_MAX],
            "file_count": len(plan.get("manifest") or []), "identity": plan.get("identity"),
            "project": Path(proj).name if proj else None, "fingerprint": plan.get("fingerprint")}
@@ -292,10 +303,15 @@ def push_plan(run_id: str, rm=None) -> Dict[str, Any]:
     remote = _remote(proj, rec.get("base_branch"))
     if not remote["name"]:
         return {"ok": False, "blocks": ["the project has no remote to push to"]}
-    if _git(["rev-parse", "-q", "--verify", f"refs/heads/{rec['branch']}"], proj)[1] != rec.get("commit"):
+    current = rec.get("mode") == "current_branch"
+    if current:
+        if not _contains(proj, rec["branch"], rec.get("commit")):
+            return {"ok": False, "blocks": ["the branch no longer holds the commit"]}
+    elif _git(["rev-parse", "-q", "--verify", f"refs/heads/{rec['branch']}"], proj)[1] != rec.get("commit"):
         return {"ok": False, "blocks": ["the branch was changed after the export"]}
     extra = _unpublished(proj, rec["commit"] + "^", remote["name"])
     return {"ok": True, "blocks": [], "branch": rec["branch"], "remote": remote["name"], "github": remote["github"],
+            "mode": rec.get("mode", "branch"), "target": (remote["base"] or rec["branch"]) if current else rec["branch"],
             "gh": bool(_gh_command()), "file_count": rec.get("file_count", len(rec.get("files") or [])), **extra}
 
 
@@ -314,6 +330,8 @@ def export_branch(run_id: str, branch: str, message: str, by: str = "HUMAN", rm=
     `expected`: the preview's fingerprint; when the base commit or the files changed since, nothing is made."""
     from core.result_manager import ResultManager
     rm = rm or ResultManager()
+    if _applied(rm, run_id):                     # nothing to branch from any more: commit what was applied (see above)
+        return commit_applied(run_id, message, by=by, rm=rm, expected=expected)
     plan = _plan(rm, run_id)
     if not plan["ok"]:
         return {"status": "blocked", "blocks": plan["blocks"]}
@@ -324,13 +342,9 @@ def export_branch(run_id: str, branch: str, message: str, by: str = "HUMAN", rm=
     why = check_branch(proj, branch)
     if why:
         return {"status": "blocked", "blocks": [why]}
-    body = (message or "").replace("\r\n", "\n").strip()
-    if not body:
-        return {"status": "blocked", "blocks": ["commit message is empty"]}
-    if len(body) > MESSAGE_MAX:
-        return {"status": "blocked", "blocks": ["commit message is too long"]}
-    if TRAILER not in body:
-        body += f"\n\n{TRAILER} ({run_id})"
+    body, why = _message(message, run_id)
+    if why:
+        return {"status": "blocked", "blocks": [why]}
     files = [m["path"] for m in plan["manifest"]]
     wt_root = Path(wt).resolve()
     exec_bit = _git(["config", "--bool", "core.fileMode"], str(wt_root))[1] != "false"
@@ -359,7 +373,7 @@ def export_branch(run_id: str, branch: str, message: str, by: str = "HUMAN", rm=
     rc, _, err = _git(["update-ref", "-m", "Tribunal AI export", f"refs/heads/{branch}", commit, ""], proj)
     if rc != 0:                                  # "" as the old value: only if no such branch exists (a race is refused)
         return {"status": "failed", "error": "could not create the branch: " + err[:300]}
-    record = {"branch": branch, "commit": commit, "base_commit": head, "base_branch": plan.get("base_branch"),
+    record = {"mode": "branch", "branch": branch, "commit": commit, "base_commit": head, "base_branch": plan.get("base_branch"),
               "files": files[:FILES_MAX], "file_count": len(files), "skipped_conflicts": (plan.get("conflicts") or [])[:LIST_MAX],
               "deleted_not_included": (plan.get("deleted_not_included") or [])[:LIST_MAX],
               "carries_user_edits": (plan.get("carries_user_edits") or [])[:LIST_MAX],
@@ -395,6 +409,8 @@ def push(run_id: str, pull_request: bool = True, by: str = "HUMAN", rm=None,
     proj, branch = run.get("project_path") or "", rec["branch"]
     if not proj or not Path(proj).exists():
         return {"status": "refused", "reason": "project missing"}
+    if rec.get("mode") == "current_branch":
+        return _push_current(rm, run_id, rec, proj, by, expected_remote)
     if _git(["rev-parse", "-q", "--verify", f"refs/heads/{branch}"], proj)[1] != rec.get("commit"):
         return {"status": "refused", "reason": "the branch was changed after the export"}     # gone, moved or reset
     remote = _remote(proj, rec.get("base_branch"))
@@ -439,6 +455,236 @@ def push(run_id: str, pull_request: bool = True, by: str = "HUMAN", rm=None,
     try:
         rm.sm.log_audit(run_id, by, "RESULT_PUSHED", json.dumps({"branch": branch, "remote": remote["name"],
                                                                  "pr_url": result.get("pr_url")}, ensure_ascii=False))
+    except Exception:
+        pass
+    return result
+
+
+def _message(message: str, run_id: str) -> Tuple[str, Optional[str]]:
+    """The commit message as it is stored, or why it cannot be used."""
+    body = (message or "").replace("\r\n", "\n").strip()
+    if not body:
+        return "", "commit message is empty"
+    if len(body) > MESSAGE_MAX:
+        return "", "commit message is too long"
+    if TRAILER not in body:
+        body += f"\n\n{TRAILER} ({run_id})"
+    return body, None
+
+
+# ---------------------------------------------------------------------- 「git으로 커밋」: a result already applied
+EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"     # what `git add -N` (intent to add) puts in the index
+
+
+def _applied(rm, run_id: str) -> bool:
+    try:
+        return rm.result_state(run_id).get("state") == "APPLIED"
+    except Exception:
+        return False
+
+
+def _contains(proj: str, branch: str, commit: Optional[str]) -> bool:
+    return bool(commit) and _git(["merge-base", "--is-ancestor", commit, f"refs/heads/{branch}"], proj)[0] == 0
+
+
+def _sha256(path: Path) -> Optional[str]:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _applied_plan(rm, run_id: str) -> Dict[str, Any]:
+    """What 「git으로 커밋」 would commit to the current branch. Reads only."""
+    run = rm.sm.get_run(run_id) or {}
+    proj = run.get("project_path") or ""
+    plan: Dict[str, Any] = {"ok": False, "blocks": [], "project_path": proj, "chosen": [], "changed_since_applied": [],
+                            "staged_differently": [], "already_committed": 0, "carries_user_edits": []}
+    if not proj or not (Path(proj) / ".git").exists():
+        plan["blocks"] = ["project missing"]
+        return plan
+    record = rm._load(run_id, "result_manifest.json") or {}
+    entries = [m for m in record.get("files") or [] if m.get("path") and not m.get("deletion") and m.get("sha256")]
+    if not entries:
+        plan["blocks"] = ["the record of what was applied is missing"]
+        return plan
+    rc, head, _ = _git(["rev-parse", "--verify", "-q", "HEAD^{commit}"], proj)
+    rc2, branch, _ = _git(["symbolic-ref", "--short", "-q", "HEAD"], proj)
+    if rc != 0 or not head:
+        plan["blocks"] = ["the project has no commit yet"]
+        return plan
+    if rc2 != 0 or not branch:
+        plan["blocks"] = ["the project is not on a branch"]
+        return plan
+    plan.update(head=head, base_branch=branch)
+    rc, git_dir, _ = _git(["rev-parse", "--absolute-git-dir"], proj)
+    if rc == 0 and (Path(git_dir) / "index.lock").exists():
+        plan["blocks"] = ["git is busy in this project (index.lock)"]
+        return plan
+    root = Path(proj).resolve()
+    same = [m for m in entries if _sha256(root / m["path"]) == m["sha256"]]
+    plan["changed_since_applied"] = sorted(m["path"] for m in entries if m not in same)
+    paths = [m["path"] for m in same]
+    rc, out, err = _git(["hash-object", "--stdin-paths"], proj, input="\n".join(paths) + "\n") if paths else (0, "", "")
+    blobs = out.split()
+    if rc != 0 or len(blobs) != len(paths):
+        plan["blocks"] = ["could not read the applied files"]
+        return plan
+    head_tree = _tree_blobs(proj, head)
+    index: Dict[str, Tuple[str, str]] = {}
+    if paths:
+        # the whole index, filtered here: hundreds of paths on the command line can exceed Windows' limit, and an
+        # index that could not be read must stop the commit, not read as "nothing staged" (critic 2026-12-04)
+        rc, out, _ = _git(["ls-files", "-s", "-z"], proj)
+        if rc != 0:
+            plan["blocks"] = ["could not read the project's index"]
+            return plan
+        wanted = set(paths)
+        for rec in out.split("\0"):
+            if "\t" in rec:
+                meta, rel = rec.split("\t", 1)
+                if rel not in wanted:
+                    continue
+                mode, blob, stage = meta.split()
+                if stage != "0":
+                    index[rel] = ("", stage)               # a merge conflict on this path: leave it to the person
+                elif rel not in index:
+                    index[rel] = (blob, "0")
+    for m, blob in zip(same, blobs):
+        rel, in_head = m["path"], (head_tree.get(m["path"]) or ("", ""))[1]
+        if blob == in_head:
+            plan["already_committed"] += 1
+            continue
+        staged, stage = index.get(rel, ("", "0"))     # tracked in HEAD but not in the index: a staged deletion
+        unstaged_new = not in_head and staged == EMPTY_BLOB
+        if stage != "0" or (staged not in (in_head, blob) and not unstaged_new):
+            plan["staged_differently"].append(rel)
+            continue
+        plan["chosen"].append({"path": rel, "type": m.get("type") or ("M" if in_head else "A"), "blob": blob,
+                               "mode": (head_tree.get(rel) or (None, ""))[0]})
+    origin = record.get("base_commit")
+    origin_tree = _tree_blobs(proj, origin) if origin else {}       # may be gone: the snapshot is not kept for ever
+    plan["carries_user_edits"] = [c["path"] for c in plan["chosen"]
+                                  if c["path"] in origin_tree and origin_tree[c["path"]][1] != (head_tree.get(c["path"]) or ("", ""))[1]]
+    plan["fingerprint"] = hashlib.sha256(json.dumps([head, branch, sorted((c["path"], c["blob"]) for c in plan["chosen"]),
+                                                     plan["changed_since_applied"], plan["staged_differently"]]).encode()).hexdigest()[:24]
+    plan["identity"] = _identity(proj)
+    if not plan["identity"]:
+        plan["blocks"] = ["git user.name and user.email are not set for this project"]
+    elif not plan["chosen"]:
+        plan["blocks"] = ["the current commit already has every file of this result" if plan["already_committed"] and
+                          not plan["changed_since_applied"] and not plan["staged_differently"]
+                          else "no applied file is left to commit unchanged"]
+    plan["ok"] = not plan["blocks"]
+    return plan
+
+
+def _applied_preview(rm, run_id: str) -> Dict[str, Any]:
+    plan = _applied_plan(rm, run_id)
+    proj = plan.get("project_path") or ""
+    out: Dict[str, Any] = {"ok": plan["ok"], "blocks": plan["blocks"], "run_id": run_id, "mode": "current_branch",
+                           "existing": load_record(run_id), "identity": plan.get("identity"),
+                           "project": Path(proj).name if proj else None, "fingerprint": plan.get("fingerprint"),
+                           "files": [{"path": c["path"], "type": c["type"]} for c in plan["chosen"]][:FILES_MAX],
+                           "file_count": len(plan["chosen"]), "already_committed": plan["already_committed"]}
+    for key in ("changed_since_applied", "staged_differently", "carries_user_edits"):
+        found = plan.get(key) or []
+        out[key], out[key + "_count"] = found[:LIST_MAX], len(found)
+    if plan.get("head"):
+        remote = _remote(proj, plan["base_branch"])
+        out.update(base={"branch": plan["base_branch"], "commit": plan["head"][:12]}, branch=plan["base_branch"],
+                   message=default_message(_goal(rm, run_id), run_id),
+                   remote={"name": remote["name"], "github": remote["github"], "target": remote["base"] or plan["base_branch"],
+                           **(_unpublished(proj, plan["head"], remote["name"]) if remote["name"] else {})},
+                   gh=bool(_gh_command()))
+    return out
+
+
+def commit_applied(run_id: str, message: str, by: str = "HUMAN", rm=None, expected: Optional[str] = None) -> Dict[str, Any]:
+    """Commit an applied result's files to the current branch. Returns {status: committed|blocked|failed, ...}."""
+    from core.result_manager import ResultManager
+    rm = rm or ResultManager()
+    plan = _applied_plan(rm, run_id)
+    if not plan["ok"]:
+        return {"status": "blocked", "blocks": plan["blocks"]}
+    if expected is not None and expected != plan.get("fingerprint"):
+        return {"status": "blocked", "blocks": ["the project or the result changed since the window was opened"]}
+    body, why = _message(message, run_id)
+    if why:
+        return {"status": "blocked", "blocks": [why]}
+    proj, head, branch, chosen = plan["project_path"], plan["head"], plan["base_branch"], plan["chosen"]
+    root = Path(proj).resolve()
+    paths = [c["path"] for c in chosen]
+    rc, out, err = _git(["hash-object", "-w", "--stdin-paths"], proj, input="\n".join(paths) + "\n")
+    if rc != 0 or out.split() != [c["blob"] for c in chosen]:
+        return {"status": "blocked", "blocks": ["the project or the result changed since the window was opened"]}
+    exec_bit = _git(["config", "--bool", "core.fileMode"], proj)[1] != "false"
+    entries = "".join(f"{_mode(root / c['path'], c['mode'], exec_bit)} {c['blob']}\t{c['path']}\0"
+                      for c in chosen)
+    with tempfile.TemporaryDirectory(prefix="tribunal-commit-") as tmp:
+        env = _env({"GIT_INDEX_FILE": str(Path(tmp) / "index")})
+        for args, data in ((["read-tree", head], None), (["update-index", "-z", "--index-info"], entries)):
+            rc, _, err = _git(args, proj, env=env, input=data)
+            if rc != 0:
+                return {"status": "failed", "error": f"git {args[0]} failed: {err[:300]}"}
+        rc, tree, err = _git(["write-tree"], proj, env=env)
+        if rc != 0:
+            return {"status": "failed", "error": "git write-tree failed: " + err[:300]}
+    rc, commit, err = _git(["commit-tree", tree, "-p", head, "-F", "-"], proj, input=body + "\n")
+    if rc != 0 or not commit:
+        return {"status": "failed", "error": "git commit-tree failed: " + err[:300]}
+    rc, _, err = _git(["update-ref", "-m", "Tribunal AI commit", f"refs/heads/{branch}", commit, head], proj)
+    if rc != 0:                                  # the branch moved in the meantime: nothing was changed
+        return {"status": "blocked", "blocks": ["the branch moved while committing; nothing was changed"]}
+    # the committed paths only: their index entries now equal the new commit, so they read as clean. If another git
+    # command holds the index, wait for it once; if it still fails, the way back touches only these paths.
+    import time
+    for attempt in range(3):
+        rc, _, err = _git(["update-index", "-z", "--index-info"], proj, input=entries)
+        if rc == 0:
+            break
+        time.sleep(1.0)
+    index_fix = None if rc == 0 else "git reset -q -- " + " ".join(f'"{p}"' if " " in p else p for p in paths)
+    earlier = load_record(run_id)
+    record = {"mode": "current_branch", "branch": branch, "commit": commit, "base_commit": head, "base_branch": branch,
+              "index_fix": index_fix, "previous": earlier if earlier and earlier.get("mode", "branch") == "branch" else None,
+              "files": paths[:FILES_MAX], "file_count": len(paths),
+              "changed_since_applied": plan["changed_since_applied"][:LIST_MAX], "staged_differently": plan["staged_differently"][:LIST_MAX],
+              "carries_user_edits": plan["carries_user_edits"][:LIST_MAX],
+              "message": body[:MESSAGE_MAX + 200], "author": plan["identity"], "at": datetime.utcnow().isoformat(), "by": by}
+    _save_record(run_id, record)
+    try:
+        rm.sm.log_audit(run_id, by, "RESULT_COMMITTED", json.dumps({"branch": branch, "commit": commit, "base": head,
+                                                                    "files": len(paths)}, ensure_ascii=False))
+    except Exception:
+        pass
+    return {"status": "committed", "run_id": run_id, "branch": branch, "commit": commit[:12], "files": paths[:LIST_MAX],
+            "file_count": len(paths), "index_fix": index_fix}
+
+
+def _push_current(rm, run_id: str, rec: Dict[str, Any], proj: str, by: str, expected_remote: Optional[str]) -> Dict[str, Any]:
+    """Send a 「git으로 커밋」 commit to the current branch's upstream: a plain fast-forward push, never forced."""
+    branch = rec["branch"]
+    if not _contains(proj, branch, rec.get("commit")):
+        return {"status": "refused", "reason": "the branch no longer holds the commit"}
+    remote = _remote(proj, branch)
+    if not remote["name"]:
+        return {"status": "refused", "reason": "the project has no remote to push to"}
+    if expected_remote is not None and expected_remote != remote["name"]:
+        return {"status": "refused", "reason": "the remote changed since you were asked"}
+    target = remote["base"] or branch
+    rc, _, err = _git(["push", "--porcelain", remote["name"], f"{rec['commit']}:refs/heads/{target}"], proj,
+                      env=_push_env(proj), timeout=180)
+    if rc != 0:
+        return {"status": "failed", "stage": "push", "error": err[-500:]}
+    result = {"status": "pushed", "run_id": run_id, "branch": target, "remote": remote["name"]}
+    if remote["github"]:
+        result["commit_url"] = f"https://github.com/{remote['github']}/commit/{rec['commit']}"
+    rec["pushed"] = {"remote": remote["name"], "target": target, "at": datetime.utcnow().isoformat(), "by": by,
+                     "pr_url": None, "compare_url": result.get("commit_url"), "pr_error": None}
+    _save_record(run_id, rec)
+    try:
+        rm.sm.log_audit(run_id, by, "RESULT_PUSHED", json.dumps({"branch": target, "remote": remote["name"]}, ensure_ascii=False))
     except Exception:
         pass
     return result

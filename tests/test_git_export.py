@@ -59,8 +59,9 @@ def test_the_branch_holds_head_plus_the_ais_files_and_nothing_of_the_project_cha
     assert "u.txt" not in out(proj, "ls-tree", "-r", "--name-only", "tribunal/run-test-gx1").splitlines()
     rec = json.loads((RUNS / "RUN-TEST-GX1" / "git_export.json").read_text(encoding="utf-8"))
     assert rec["branch"] == "tribunal/run-test-gx1" and rec["base_commit"] == head
-    assert git_export.card_view("RUN-TEST-GX1") == {"branch": "tribunal/run-test-gx1", "files": 3, "pushed": False,
-                                                    "remote": None, "pr_url": None, "compare_url": None}
+    view = git_export.card_view("RUN-TEST-GX1")
+    assert view == {"branch": "tribunal/run-test-gx1", "mode": "branch", "commit": view["commit"], "files": 3, "pushed": False,
+                    "remote": None, "pr_url": None, "compare_url": None} and len(view["commit"]) == 7
     # the result is still waiting: exporting is not applying
     from core.result_manager import ResultManager
     assert ResultManager().result_state("RUN-TEST-GX1").get("state") != "APPLIED"
@@ -266,3 +267,98 @@ def test_the_commit_message_keeps_plain_line_ends(tmp_path, cleanup_runs, monkey
     assert git_export.push("RUN-TEST-GX13")["pr_url"] == "https://github.com/o/r/pull/9"
     body = seen.read_bytes()
     assert b"\r" not in body and body.startswith(b"Body line")
+
+
+# ---------------------------------------------------------------- 「git으로 커밋」: a result already applied (2026-12-04)
+def applied(tmp_path, rid, cleanup_runs):
+    from core.result_manager import ResultManager
+    proj, wt = finished(tmp_path, rid, cleanup_runs)
+    done = ResultManager(config={"verification": {"test_command": None}}).apply_tree(rid, request_id=rid + "-apply")
+    assert done["status"] == "applied", done
+    return proj
+
+
+def test_an_applied_result_is_committed_to_the_current_branch_and_only_its_files_change(tmp_path, cleanup_runs):
+    proj = applied(tmp_path, "RUN-TEST-GXA1", cleanup_runs)
+    (proj / "mine.txt").write_text("staged by me\n", encoding="utf-8")
+    subprocess.run(["git", "add", "mine.txt"], cwd=proj, check=True)         # the person's own staging stays as it is
+    head, branch = out(proj, "rev-parse", "HEAD"), out(proj, "symbolic-ref", "--short", "HEAD")
+    plan = git_export.preview("RUN-TEST-GXA1")
+    assert plan["ok"] and plan["mode"] == "current_branch" and plan["branch"] == branch
+    assert sorted(f["path"] for f in plan["files"]) == ["a.py", "b.py", "new.py"]
+    assert plan["carries_user_edits"] == ["a.py"]
+    done = git_export.export_branch("RUN-TEST-GXA1", "ignored", "Apply it", expected=plan["fingerprint"])
+    assert done["status"] == "committed" and done["index_fix"] is None, done
+    assert out(proj, "symbolic-ref", "--short", "HEAD") == branch and out(proj, "rev-parse", "HEAD^") == head
+    assert sorted(out(proj, "diff", "--name-only", head, "HEAD").splitlines()) == ["a.py", "b.py", "new.py"]
+    status = out(proj, "status", "--porcelain").splitlines()
+    assert status == ["A  mine.txt", "?? u.txt"], status                        # committed files clean, mine still staged
+    assert (proj / "a.py").read_text(encoding="utf-8") == "a = 2  # AI on top of my edit\n"
+    view = git_export.card_view("RUN-TEST-GXA1")
+    assert view["mode"] == "current_branch" and view["branch"] == branch and view["files"] == 3
+    again = git_export.preview("RUN-TEST-GXA1")
+    assert not again["ok"] and "already has every file" in again["blocks"][0]
+
+
+def test_applied_files_changed_or_staged_differently_since_are_left_out(tmp_path, cleanup_runs):
+    proj = applied(tmp_path, "RUN-TEST-GXA2", cleanup_runs)
+    (proj / "b.py").write_text("b = 3  # I changed it after the apply\n", encoding="utf-8")
+    (proj / "new.py").write_text("new = 2\n", encoding="utf-8")
+    subprocess.run(["git", "add", "new.py"], cwd=proj, check=True)
+    (proj / "new.py").write_text("new = 1\n", encoding="utf-8")              # back to the AI's text, but staged otherwise
+    plan = git_export.preview("RUN-TEST-GXA2")
+    assert plan["changed_since_applied"] == ["b.py"] and plan["staged_differently"] == ["new.py"]
+    assert [f["path"] for f in plan["files"]] == ["a.py"]
+    assert git_export.export_branch("RUN-TEST-GXA2", "", "m", expected=plan["fingerprint"])["status"] == "committed"
+    assert out(proj, "show", "HEAD:b.py") == "b = 1" and out(proj, "show", ":new.py") == "new = 2"
+
+
+def test_a_branch_that_moved_after_the_window_opened_is_not_committed_to(tmp_path, cleanup_runs):
+    proj = applied(tmp_path, "RUN-TEST-GXA3", cleanup_runs)
+    seen = git_export.preview("RUN-TEST-GXA3")["fingerprint"]
+    (proj / "other.txt").write_text("x\n", encoding="utf-8")
+    subprocess.run(["git", "add", "other.txt"], cwd=proj, check=True)
+    subprocess.run(["git", "commit", "-qm", "meanwhile"], cwd=proj, check=True, capture_output=True)
+    head = out(proj, "rev-parse", "HEAD")
+    done = git_export.export_branch("RUN-TEST-GXA3", "", "m", expected=seen)
+    assert done["status"] == "blocked" and out(proj, "rev-parse", "HEAD") == head
+
+
+def test_the_applied_commit_is_pushed_to_the_branchs_upstream_without_force(tmp_path, cleanup_runs):
+    proj = applied(tmp_path, "RUN-TEST-GXA4", cleanup_runs)
+    bare = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+    subprocess.run(["git", "remote", "add", "origin", str(bare)], cwd=proj, check=True)
+    branch = out(proj, "symbolic-ref", "--short", "HEAD")
+    subprocess.run(["git", "push", "-q", "-u", "origin", branch], cwd=proj, check=True, capture_output=True)
+    plan = git_export.preview("RUN-TEST-GXA4")
+    assert plan["remote"]["name"] == "origin" and plan["remote"]["target"] == branch and plan["remote"]["unpublished"] == 0
+    git_export.export_branch("RUN-TEST-GXA4", "", "m", expected=plan["fingerprint"])
+    ask = git_export.push_plan("RUN-TEST-GXA4")
+    assert ask["ok"] and ask["mode"] == "current_branch" and ask["target"] == branch and ask["unpublished"] == 0
+    done = git_export.push("RUN-TEST-GXA4", expected_remote="origin")
+    assert done["status"] == "pushed" and "pr_url" not in done
+    assert out(str(bare), "rev-parse", f"refs/heads/{branch}") == out(proj, "rev-parse", "HEAD")
+    # the remote moved on: a non-fast-forward push is refused by git, never forced
+    other = tmp_path / "other"
+    subprocess.run(["git", "clone", "-q", str(bare), str(other)], check=True, capture_output=True)
+    subprocess.run(["git", "-c", "user.name=o", "-c", "user.email=o@o", "commit", "-q", "--allow-empty", "-m", "theirs"], cwd=other, check=True)
+    subprocess.run(["git", "push", "-q"], cwd=other, check=True, capture_output=True)
+    subprocess.run(["git", "reset", "-q", "--soft", "HEAD^"], cwd=proj, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "redo"], cwd=proj, check=True)
+    assert git_export.push("RUN-TEST-GXA4")["status"] == "refused"            # the branch no longer holds that commit
+
+
+def test_a_staged_deletion_of_an_applied_file_is_kept_and_an_earlier_export_record_survives(tmp_path, cleanup_runs):
+    """critic 2026-12-04: a file the person removed from the index (git rm --cached) read as "not staged", was
+    committed and tracked again; and committing an applied result overwrote the record of an earlier branch export."""
+    proj = applied(tmp_path, "RUN-TEST-GXA5", cleanup_runs)
+    rec = RUNS / "RUN-TEST-GXA5" / "git_export.json"
+    rec.write_text(json.dumps({"mode": "branch", "branch": "tribunal/old", "commit": "x" * 40, "files": ["a.py"]}), encoding="utf-8")
+    subprocess.run(["git", "rm", "-q", "--cached", "b.py"], cwd=proj, check=True)
+    plan = git_export.preview("RUN-TEST-GXA5")
+    assert "b.py" in plan["staged_differently"] and "b.py" not in [f["path"] for f in plan["files"]]
+    assert git_export.export_branch("RUN-TEST-GXA5", "", "m", expected=plan["fingerprint"])["status"] == "committed"
+    assert "D  b.py" in out(proj, "status", "--porcelain").splitlines()          # still staged for deletion
+    saved = json.loads(rec.read_text(encoding="utf-8"))
+    assert saved["mode"] == "current_branch" and saved["previous"]["branch"] == "tribunal/old"

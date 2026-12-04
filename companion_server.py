@@ -431,7 +431,7 @@ class CompanionHandler(d.DashboardHandler):
             except Exception as exc:
                 out = {'status': 'failed', 'error': type(exc).__name__ + ': ' + str(exc)[:300]}
             d.invalidate_status_cache()
-            return self._send_json(out, 200 if out.get('status') in ('exported', 'pushed') else 409)
+            return self._send_json(out, 200 if out.get('status') in ('exported', 'committed', 'pushed') else 409)
         if self.path in ('/ops/run-plan', '/ops/run-result'):
             # "실행해 보기": the plan (what would run, where) and starting exactly that plan. Nothing starts without the
             # local token and the command the page showed; the server builds the plan again from its own records.
