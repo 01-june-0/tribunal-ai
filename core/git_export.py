@@ -46,12 +46,19 @@ def _env(extra: Optional[dict] = None) -> dict:
     return env
 
 
+def _run(cmd: List[str], cwd: str, env: dict, input: Optional[str], timeout: float) -> subprocess.CompletedProcess:
+    """A command with its input sent as UTF-8 bytes, exactly as written. In text mode Python turns every "\n" of the
+    input into "\r\n" on Windows, and git stores a commit message as it is given: the first commits exported from
+    Windows (2026-12-04) carried a carriage return on every line. Output is read back as text with "\n" line ends."""
+    p = subprocess.run(cmd, cwd=str(cwd), env=env, input=(input or "").encode("utf-8"), capture_output=True, timeout=timeout)
+    text = lambda b: (b or b"").decode("utf-8", errors="replace").replace("\r\n", "\n")
+    return subprocess.CompletedProcess(p.args, p.returncode, text(p.stdout), text(p.stderr))
+
+
 def _git(args: List[str], cwd: str, env: Optional[dict] = None, input: Optional[str] = None,
          timeout: float = 60) -> Tuple[int, str, str]:
     try:
-        p = subprocess.run(["git", "-c", "core.quotepath=false", *args], cwd=str(cwd), env=env or _env(),
-                           input=input if input is not None else "", capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=timeout)
+        p = _run(["git", "-c", "core.quotepath=false", *args], cwd, env or _env(), input, timeout)
     except subprocess.TimeoutExpired:
         return 124, "", "git " + (args[0] if args else "") + " timed out"
     except OSError as exc:
@@ -418,8 +425,7 @@ def push(run_id: str, pull_request: bool = True, by: str = "HUMAN", rm=None,
             if base:
                 args.append(f"--base={base}")
             try:
-                p = subprocess.run(args, cwd=proj, env=_env({"GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"}), input=body,
-                                   capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
+                p = _run(args, proj, _env({"GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"}), body, 90)
                 urls = re.findall(r"https://github\.com/\S+/pull/\d+", p.stdout or "")
                 if p.returncode == 0 and urls:
                     result["pr_url"] = urls[-1]

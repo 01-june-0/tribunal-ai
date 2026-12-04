@@ -243,3 +243,26 @@ def test_file_modes_follow_the_executable_bit_unless_git_ignores_it(tmp_path, cl
     subprocess.run(["git", "config", "core.fileMode", "false"], cwd=wt, check=True)        # e.g. a shared or exFAT drive
     git_export.export_branch("RUN-TEST-GX12", "tribunal/m", "msg")
     assert modes("tribunal/m")["new.py"] == "100644" and modes("tribunal/m")["run.sh"] == "100644"
+
+
+def test_the_commit_message_keeps_plain_line_ends(tmp_path, cleanup_runs, monkeypatch):
+    """Found on Windows (2026-12-04): the message went to git through a text-mode pipe, which writes "\\r\\n" there,
+    and the exported commit carried a carriage return on every line. The message is sent as bytes now; a message
+    pasted with Windows line ends is stored with plain ones too."""
+    proj, _ = finished(tmp_path, "RUN-TEST-GX13", cleanup_runs)
+    git_export.export_branch("RUN-TEST-GX13", "tribunal/lf", "Title\r\n\r\nBody line")
+    raw = subprocess.run(["git", "cat-file", "commit", "tribunal/lf"], cwd=proj, check=True, capture_output=True).stdout
+    assert b"\r" not in raw and raw.endswith(b"Title\n\nBody line\n\nMade with Tribunal AI (RUN-TEST-GX13)\n")
+    seen = tmp_path / "gh-body.bin"
+    fake = tmp_path / "fake_gh_body.py"
+    fake.write_text("import sys\n"
+                    f"open({str(seen)!r}, 'wb').write(sys.stdin.buffer.read())\n"
+                    "print('https://github.com/o/r/pull/9')\n", encoding="utf-8")
+    bare = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+    subprocess.run(["git", "remote", "add", "origin", str(bare)], cwd=proj, check=True)
+    monkeypatch.setattr(git_export, "_gh_command", lambda: [sys.executable, str(fake)])
+    monkeypatch.setattr(git_export, "github_slug", lambda url: "o/r")
+    assert git_export.push("RUN-TEST-GX13")["pr_url"] == "https://github.com/o/r/pull/9"
+    body = seen.read_bytes()
+    assert b"\r" not in body and body.startswith(b"Body line")
