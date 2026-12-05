@@ -43,6 +43,7 @@ Codex 로그아웃 → 로그인, 계정 변경, 작업 중 로그아웃 거절.
 **플랫폼**
 - Windows 전체. `start-companion.ps1`, `stop-companion.ps1`, 실행해 보기 · 폴더 열기 · 로그인 창의 Windows 쪽 포함.
 - Linux 데스크톱 화면(폴더 선택 창, 파일 관리자 열기). 아래의 Docker 확인은 화면 없이 한 것.
+- Intel Mac에서 x86_64 설치 파일 열기(CI의 Intel 실행기에서만 확인).
 
 **흐름**
 - 실제 AI의 한도 소진 · 로그인 풀림(위의 가짜 CLI로 흐름은 확인).
@@ -294,6 +295,10 @@ Codex 로그아웃 → 로그인, 계정 변경, 작업 중 로그아웃 거절.
   - 감리·설계 AI가 직접 실행 모드에서도 허용 경로와 파일 수 한도를 기준으로 판단함. 작업 지시에 참고용임을 적음.
 
 - 명령 가로채기 보강(2026-11-27): Claude 실행 전 검사(hook)로 전체 경로 호출도 막음, 세 CLI의 실행 기록에서 막히지 않고 실행된 명령을 찾아 알림, 셸 문법 우회(if/then · env · timeout · eval · $(…) · `| sh` 등) 해석, 허락은 옵션 순서만 무시, sudo 안내, Tribunal의 Claude 호출은 사용자 `~/.claude` 설정을 읽지 않음, 새 기록 형식의 토큰 집계와 오류 분류. critic 지적 반영.
+
+### Intel Mac 설치 파일 (2026-12-05)
+
+- `bundles` 작업에 Intel 실행기(`macos-15-intel`)를 더해 `Tribunal-AI-<버전>-macos-x86_64.dmg`도 만듦. 빌드 스크립트는 실행기의 아키텍처를 따르므로 그대로 쓰고, Intel용 dmg 이름만 Linux와 같은 `x86_64`로. CI에서 Intel용 Python(`cpython-3.13.18-macos-x86_64`)으로 80MB dmg를 만들고, dmg에서 꺼낸 앱의 서명 검사 · 실행 · 앱 안 쓰기 확인까지 통과. 실제 Intel Mac에서 열어 보지는 않음.
 
 ### 적용된 결과를 「git으로 커밋」 (2026-12-04)
 

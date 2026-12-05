@@ -46,7 +46,7 @@
 3. **서명과 공증:**
    - Apple 개발자 계정(연 $99)과 Windows 코드 서명 인증서가 필요합니다.
    - 계획은 [PACKAGING.md](PACKAGING.md) 5단계와 8절에 있습니다.
-4. **Intel Mac 빌드:** 지금은 Apple Silicon(arm64)용만 만듭니다.
+4. **Intel Mac 빌드:** 끝(12-05). CI가 Apple Silicon용과 Intel용 dmg를 함께 만듭니다. 실제 Intel Mac에서 열어 보지는 않았습니다.
 
 실제로 돌려 확인하지 않은 기능은 [CHANGELOG.md](CHANGELOG.md)의 「실제로 돌려 확인하지 않은 것」에 모아 두었습니다.
 

@@ -176,7 +176,7 @@ Python 기준으로 바꿉니다(실행해 보기에서 Tribunal 3.13 / 시스�
 
 | | 파일 | 설치 | 지우기 |
 |---|---|---|---|
-| macOS | `Tribunal-AI-<버전>-macos-arm64.dmg` (약 78MB) | 열어서 `Tribunal AI`를 응용 프로그램 폴더로 끌어 놓기 | 응용 프로그램 폴더에서 휴지통으로 |
+| macOS | `Tribunal-AI-<버전>-macos-arm64.dmg`(Apple Silicon), `…-macos-x86_64.dmg`(Intel) (각각 약 80MB) | 열어서 `Tribunal AI`를 응용 프로그램 폴더로 끌어 놓기 | 응용 프로그램 폴더에서 휴지통으로 |
 | Windows | `Tribunal-AI-<버전>-windows-x64-setup.exe` | 내 계정에만 설치(관리자 권한 필요 없음), 시작 메뉴 · 바탕화면 바로 가기 | 설정 → 앱, 또는 시작 메뉴 |
 | Linux | `Tribunal-AI-<버전>-linux-x86_64.AppImage` | 실행 권한을 주고 열기 | 파일 지우기 |
 
@@ -185,7 +185,7 @@ Python 기준으로 바꿉니다(실행해 보기에서 Tribunal 3.13 / 시스�
   진짜 Python으로 돕니다. 기록은 설치본과 같은 사용자 데이터 폴더에 쌓입니다.
 - **앱 안에 쓰지 않음**: `.pyc`를 만들 때 미리, 파일 날짜 대신 내용 해시로 검사하게 컴파일하고(`unchecked-hash`), `-I -B`로 실행합니다.
   macOS 앱의 서명과 읽기 전용 AppImage가 깨지지 않습니다(이 맥에서 실행 뒤 앱 안에 새 파일 0개, 서명 검사 통과).
-- **macOS**: 임시 서명(`codesign -s -`)만 합니다. Apple Silicon(arm64)용만 만듭니다(Intel은 아직). 아이콘으로 열면 Dock에
+- **macOS**: 임시 서명(`codesign -s -`)만 합니다. Apple Silicon(arm64)용과 Intel(x86_64)용을 따로 만듭니다(각자 그 아키텍처의 Python을 넣음, 2026-12-05부터). 아이콘으로 열면 Dock에
   "Tribunal AI"로 나옵니다.
 - **Windows**: Inno Setup. 업데이트할 때는 켜진 콘솔을 먼저 끄고 Python 폴더를 통째로 바꿉니다(옛 파일이 남지 않게). 지울 때도
   콘솔을 먼저 끕니다. 기록은 남습니다.
@@ -198,11 +198,11 @@ Python 기준으로 바꿉니다(실행해 보기에서 Tribunal 3.13 / 시스�
   시안을 보고 정합니다. 설치 파일은 스스로 바뀌지 않고, 새 설치 파일을 받아 다시 설치합니다.
 - **서명 없이 처음 열 때**: macOS는 "확인되지 않은 개발자" 경고 → 시스템 설정 → 개인정보 보호 및 보안 → "그래도 열기"
   (macOS 15부터 오른쪽 클릭 → 열기로는 넘어가지 않음). Windows는 SmartScreen → "추가 정보" → "실행".
-- **만드는 곳**: GitHub Actions `bundles` 작업(수동 실행, 또는 앱에 들어가는 파일이 바뀐 push. 문서 · 시험 · 설치 한 줄 스크립트만 바뀐 push는 건너뜀)이 세 운영체제에서 만들고, macOS는 dmg에서
+- **만드는 곳**: GitHub Actions `bundles` 작업(수동 실행, 또는 앱에 들어가는 파일이 바뀐 push. 문서 · 시험 · 설치 한 줄 스크립트만 바뀐 push는 건너뜀)이 세 운영체제(macOS는 Apple Silicon · Intel 실행기 둘)에서 만들고, macOS는 dmg에서
   꺼내 창 확인 · 앱 안 쓰기 확인, Windows는 조용히 설치 → 아이콘으로 창 확인 → 지우기, Linux는 AppImage가 브라우저로 넘어가는지
   확인합니다. 결과 파일은 작업 결과물로 7일 보관하고 **공개 릴리스는 따로 정합니다**(아직 만들지 않음).
 - **남은 것**: 서명 · 공증(Apple 개발자 계정, Windows 코드 서명 인증서), 릴리스 버전 이름(지금 `3.2.0.dev0`)과 첫 공개 릴리스,
-  콘솔 화면의 새 버전 알림, Intel Mac용, 설치 한 줄이 `main` 대신 최신 릴리스를 받게 할지.
+  콘솔 화면의 새 버전 알림, 설치 한 줄이 `main` 대신 최신 릴리스를 받게 할지.
 
 ## 9. 비용 안내 (도우미 첫 화면과 README에 들어갈 내용)
 
