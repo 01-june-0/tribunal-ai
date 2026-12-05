@@ -38,7 +38,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-22.04]
+        # macos-latest is Apple Silicon (arm64); macos-15-intel builds the Intel (x86_64) one
+        os: [macos-latest, macos-15-intel, windows-latest, ubuntu-22.04]
     steps:
       - uses: actions/checkout@v4
 

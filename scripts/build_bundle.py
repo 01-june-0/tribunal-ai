@@ -2,7 +2,7 @@
 
     python3 scripts/build_bundle.py [--out dist] [--offline] [--appimagetool PATH] [--iscc PATH]
 
-    macOS    dist/Tribunal-AI-<version>-macos-<arch>.dmg       the app, dragged into Applications
+    macOS    dist/Tribunal-AI-<version>-macos-<arch>.dmg       the app, dragged into Applications (arm64 or x86_64)
     Windows  dist/Tribunal-AI-<version>-windows-x64-setup.exe  a per-user installer (no administrator rights)
     Linux    dist/Tribunal-AI-<version>-linux-<arch>.AppImage  one file, made executable and opened
 
@@ -194,7 +194,7 @@ def build_mac(py: Path, work: Path, out: Path) -> Path:
 """, encoding="utf-8")
     run(["codesign", "--force", "--deep", "--sign", "-", app])           # ad hoc: no identity, no notarisation
     os.symlink("/Applications", work / "dmg" / "Applications")
-    dmg = out / f"Tribunal-AI-{version()}-macos-{arch()}.dmg"
+    dmg = out / f"Tribunal-AI-{version()}-macos-{'x86_64' if arch() == 'x64' else arch()}.dmg"      # Intel: named as on Linux
     dmg.unlink(missing_ok=True)
     run(["hdiutil", "create", "-volname", NAME, "-srcfolder", work / "dmg", "-ov", "-format", "UDZO", dmg])
     return dmg
