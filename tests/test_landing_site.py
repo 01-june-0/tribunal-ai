@@ -47,6 +47,18 @@ def test_both_languages_have_the_same_sections_and_link_to_each_other():
         assert html.count("data-stars hidden") == 2                   # no count shown until the API says it is worth it
 
 
+@pytest.mark.parametrize("lang", PAGES)
+def test_every_triangle_side_is_drawn(lang):
+    # a gradient in the default (bounding-box) units paints nothing on a straight horizontal or vertical line,
+    # whose box has no height or width; such a line's gradient must use userSpaceOnUse
+    html = HTML[lang]
+    lines = re.findall(r'<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)" stroke="url\(#(\w+)\)"', html)
+    assert len(lines) == 3
+    for x1, y1, x2, y2, grad in lines:
+        if x1 == x2 or y1 == y2:
+            assert re.search(rf'<linearGradient id="{grad}" gradientUnits="userSpaceOnUse"', html), grad
+
+
 @pytest.mark.parametrize("where", ["", "site", "docs", "site/assets", ".."])
 def test_building_never_deletes_the_sources(where):
     with pytest.raises(SystemExit):
