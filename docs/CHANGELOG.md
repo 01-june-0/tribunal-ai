@@ -297,6 +297,13 @@ Codex 로그아웃 → 로그인, 계정 변경, 작업 중 로그아웃 거절.
 
 - 명령 가로채기 보강(2026-11-27): Claude 실행 전 검사(hook)로 전체 경로 호출도 막음, 세 CLI의 실행 기록에서 막히지 않고 실행된 명령을 찾아 알림, 셸 문법 우회(if/then · env · timeout · eval · $(…) · `| sh` 등) 해석, 허락은 옵션 순서만 무시, sudo 안내, Tribunal의 Claude 호출은 사용자 `~/.claude` 설정을 읽지 않음, 새 기록 형식의 토큰 집계와 오류 분류. critic 지적 반영.
 
+### 소개 페이지: 별 누르기와 영어 페이지 (2026-12-06)
+
+- 사용자 요청. 「업데이트 소식」 아래에 「써 보고 마음에 들었다면 GitHub에서 별을 눌러 주세요」 띠와 「GitHub에서 별 누르기」 버튼, 마지막 띠에 「별 누르기」 버튼(저장소 페이지로). 별 수는 GitHub API가 10개 이상이라고 할 때만 버튼 옆에 보임(지금 0개).
+- 영어 페이지 `site/en/index.html`(https://01-june-0.github.io/tribunal-ai/en/): 한국어 페이지와 같은 구간 · 같은 내용, 콘솔의 영어 이름(Try it · Apply results · When passed …)을 씀. 위쪽 메뉴의 EN / 한국어로 서로 오가고, hreflang으로 서로를 가리킴. 콘솔 사진은 한국어 화면이라고 적음.
+- `site.js`가 페이지 언어를 보고 문구 · 날짜를 바꿈. 릴리스 노트는 한국어 다음에 `## English` 부분을 두고, 한국어 페이지는 그 앞의, 영어 페이지는 그 뒤의 `- ` 줄을 씀. 그 언어의 줄이 없는 릴리스는 페이지에 적어 둔 그 버전의 카드를 그대로 둠. `docs/releases/v3.2.0.md`에 영어 부분 추가(앱 안 업데이트 카드는 앞의 `- ` 줄 3개라 그대로 한국어).
+- 휴대폰 폭에서 위쪽 메뉴 글자가 줄바꿈되던 것 고침. 시험 4개 추가(두 언어의 구간과 서로 링크, 별 버튼, 사진마다 데모 표시, 영어 릴리스 노트).
+
 ### 소개 페이지 (2026-12-06)
 
 - k.Term.AI 소개 페이지의 구성을 따라 [소개 페이지](https://01-june-0.github.io/tribunal-ai/)를 만듦(사용자 요청, 시안 확인 뒤 "이대로 공개"). `site/`(index.html · site.css · site.js · 앱 아이콘), `scripts/build_site.py`가 `docs/images`의 콘솔 사진을 붙여 `build/site`로 묶고, `.github/workflows/pages.yml`이 main의 `site/` · 사진 · 만드는 스크립트가 바뀌면 GitHub Pages로 올림.

@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tribunal AI — code that three AIs review for one another</title>
+<meta name="description" content="Runs Claude Code, Codex and Antigravity as architect, maker and inspector, and turns a one-line goal into code that has passed tests and an independent review. On the subscriptions you already have, with no metered API.">
+<meta property="og:title" content="Tribunal AI — code that three AIs review for one another">
+<meta property="og:description" content="A one-line goal in, tested and independently reviewed code out. Free and open source · macOS · Windows">
+<meta property="og:url" content="https://01-june-0.github.io/tribunal-ai/en/">
+<meta property="og:image" content="https://01-june-0.github.io/tribunal-ai/assets/shots/overview.jpg">
+<meta name="theme-color" content="#04060c">
+<link rel="alternate" hreflang="ko" href="https://01-june-0.github.io/tribunal-ai/">
+<link rel="alternate" hreflang="en" href="https://01-june-0.github.io/tribunal-ai/en/">
+<link rel="icon" href="../assets/icon-64.png">
+<link rel="apple-touch-icon" href="../assets/icon-256.png">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+
+<header class="top" id="top">
+  <div class="wrap">
+    <a class="brand" href="#"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><b>TRIBUNAL AI</b></a>
+    <nav class="nav" aria-label="On this page">
+      <a href="#flow">How it works</a>
+      <a href="#safety">Safeguards</a>
+      <a href="#cost">Cost</a>
+      <a href="#news">What's new</a>
+      <a href="#install">Install</a>
+      <a class="gh" href="https://github.com/01-june-0/tribunal-ai" aria-label="GitHub repository"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
+      <a class="lang" href="../" hreflang="ko" lang="ko">한국어</a>
+      <a class="cta" href="#install">Install</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<section class="hero">
+  <div class="stars"></div>
+  <div class="trinity" aria-hidden="true">
+    <div class="ring"></div><div class="ring b"></div>
+    <svg viewBox="0 0 400 400"><defs>
+      <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff8a5c"/><stop offset="1" stop-color="#3df2c0"/></linearGradient>
+      <linearGradient id="g2" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff8a5c"/><stop offset="1" stop-color="#6aa5ff"/></linearGradient>
+      <linearGradient id="g3" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3df2c0"/><stop offset="1" stop-color="#6aa5ff"/></linearGradient></defs>
+      <g stroke-width="3" opacity=".55" fill="none"><line x1="200" y1="0" x2="26.8" y2="300" stroke="url(#g1)"/><line x1="200" y1="0" x2="373.2" y2="300" stroke="url(#g2)"/><line x1="26.8" y1="300" x2="373.2" y2="300" stroke="url(#g3)"/></g>
+    </svg>
+    <div class="orbit"><span class="orb claude"></span><span class="orb codex"></span><span class="orb agy"></span></div>
+    <div class="core"></div>
+  </div>
+  <div class="wrap">
+    <a class="badge" id="badge" href="https://github.com/01-june-0/tribunal-ai/releases/latest"><b id="badge-v">New 3.2.0</b><span id="badge-t">In-app update · Export to git · Intel Mac</span> →</a>
+    <h1>A one-line goal in,<br><em>code reviewed by three AIs</em> out</h1>
+    <p class="lead">Runs <span class="c-claude">Claude Code</span>, <span class="c-codex">Codex</span> and <span class="c-agy">Antigravity</span>
+      as <strong>architect, maker and inspector</strong>. The tests are run <strong>by the program itself</strong>, not by an AI;
+      the work happens in a git worktree, and <strong>only results that pass</strong> reach your project. It uses the subscriptions you are already signed in to, never a metered API.</p>
+    <div class="cta-row">
+      <a class="btn primary" href="#install" data-os="mac"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.8-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.2-.8s1.9.8 3.2.8c1.3 0 2.1-1.2 2.9-2.4.9-1.4 1.3-2.7 1.3-2.8-.1 0-2.5-1-2.5-3.9zM14 5.4c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.4-.6.7-1.2 1.8-1 2.9 1.1.1 2.1-.5 2.8-1.3z"/></svg>Install on macOS</a>
+      <a class="btn ghost" href="#install" data-os="win"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5l7.4-1v7.1H3zm0 13l7.4 1v-7H3zm8.3 1.1L21 21v-8.4h-9.7zm0-15.2v7.2H21V3z"/></svg>Install on Windows</a>
+      <a class="btn ghost" href="https://github.com/01-june-0/tribunal-ai/releases/latest"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub releases</a>
+    </div>
+    <p class="fine">Free and open source (MIT) · macOS (Apple silicon · Intel) · Windows 10 · 11 · Linux (in testing) · <a href="#install">How to install</a></p>
+    <div class="facts">
+      <div><b>3</b><span>AIs in separate roles</span></div>
+      <div><b>$0</b><span>metered API fees</span></div>
+      <div><b>4</b><span>things it stops to ask you</span></div>
+      <div><b>3</b><span>operating systems tested on every commit</span></div>
+      <div><b>2</b><span>UI languages · Korean · English</span></div>
+    </div>
+    <div class="shot"><img src="../assets/shots/overview.jpg" width="1440" height="900" alt="The Overview tab: Tribunal in the middle with the three AIs, what is happening now, work per AI and the log"></div>
+    <p class="caption">The demo console, shown in Korean (the console has an English mode). The tasks and numbers are made up.</p>
+  </div>
+</section>
+
+<section class="s" id="flow">
+  <div class="wrap">
+    <div class="s-head">
+      <div><span class="eyebrow">How it works</span><h2>Plan, build,<br>and check each other.</h2></div>
+      <p>One line in the chat becomes a task. The ARCHITECT splits the task into steps, and each step goes through the flow below once.
+        The AI that builds and the AI that reviews are different, and the tests are run by neither: the program runs them.</p>
+    </div>
+    <div class="flow">
+      <div class="step claude"><span class="dot"></span><div class="who">Architect · plan</div><div class="tool">Writes the order</div><p>Decides what to change and which files may be touched.</p></div>
+      <div class="step codex"><span class="dot"></span><div class="who">Maker · build</div><div class="tool">Writes the code</div><p>Edits files in the worktree and runs the commands it needs.</p></div>
+      <div class="step core"><span class="dot"></span><div class="who">Tribunal · test</div><div class="tool">The program runs it</div><p>Tribunal, not an AI, runs the tests and records the result.</p></div>
+      <div class="step agy"><span class="dot"></span><div class="who">Inspector · review</div><div class="tool">Independent review</div><p>An AI that did not build it weighs the order against the result.</p></div>
+      <div class="step claude"><span class="dot"></span><div class="who">Architect · decide</div><div class="tool">Pass / fix</div><p>A pass moves on to the next step; otherwise it sends back what to fix.</p></div>
+    </div>
+    <div class="loop">↺ No pass: <b>automatic fix</b>, back to the build · how many times depends on the task size (quick · standard · deep)</div>
+    <p class="note">The colors show the default line-up (plan Claude Code · build Codex · review Antigravity). You can pair roles and AIs differently in AI settings.</p>
+  </div>
+</section>
+
+<section class="s alt" id="apply">
+  <div class="wrap feature">
+    <div>
+      <span class="eyebrow agy">Your project stays put</span>
+      <h2>Only what passes<br>reaches your project.</h2>
+      <p style="margin-top:18px;font-size:18px;color:var(--ink2)">The AI edits files in a git worktree. A result that does not pass the tests and the review never goes into your project.</p>
+      <div class="points">
+        <div class="point"><i class="agy">⇄</i><div><h3>The "Apply results" switch</h3><p>By default a result goes in "When passed". "When done" waits for the whole task; "By hand" lets you look at the changed lines file by file and apply or discard them yourself. If your project changed in the meantime, it tells you about the conflict.</p></div></div>
+        <div class="point"><i class="agy">⑂</i><div><h3>Export to git</h3><p>A result not yet applied can be committed to a new branch, pushed, and opened as a draft PR. A result already applied is committed to the current branch.</p></div></div>
+        <div class="point"><i class="agy">▶</i><div><h3>Try it</h3><p>Opens the web page, windowed app or terminal program in a new window right away. It shows the command first.</p></div></div>
+        <div class="point"><i class="agy">✎</i><div><h3>Keep refining by chat</h3><p>Say "just change the button color" after a finished result, and the next change is built on top of that result before it is applied.</p></div></div>
+      </div>
+    </div>
+    <div>
+      <div class="pic"><img src="../assets/shots/inside-core.jpg" width="1440" height="900" alt="Inside the core: the result and output of the tests Tribunal ran itself"></div>
+      <p class="caption">Inside the core — the test output of a run by Tribunal. The task is made up (demo console).</p>
+    </div>
+  </div>
+</section>
+
+<section class="s dark" id="watch">
+  <div class="wrap feature flip">
+    <div>
+      <span class="eyebrow">Watch</span>
+      <h2>See what each AI<br>is doing right now.</h2>
+      <p style="margin-top:18px;font-size:18px;color:#b8c4dc">Give orders, watch, and approve in the console, in a browser or its own window. The screen shows only what is on record.</p>
+      <div class="points">
+        <div class="point"><i>◎</i><div><h3>Overview</h3><p>Tribunal in the middle and the three AIs around it. Light flows from the AI at work, with the current step and the time left (an estimate).</p></div></div>
+        <div class="point"><i>☁</i><div><h3>Inside the cloud · inside the core</h3><p>Click an AI to see the tools its call is using; click Tribunal to see the test output, live.</p></div></div>
+        <div class="point"><i>▤</i><div><h3>Work and limits per AI</h3><p>Calls, time, tokens, and the remaining limit each CLI reports. Estimates carry a ~.</p></div></div>
+      </div>
+    </div>
+    <div>
+      <div class="pic"><img src="../assets/shots/inside-cloud.jpg" width="1440" height="900" alt="Inside the cloud: the tools Codex used within one call, in order"></div>
+      <p class="caption">Inside the cloud — the tools used within one call. The task is made up (demo console).</p>
+    </div>
+  </div>
+</section>
+
+<section class="s" id="keepgoing">
+  <div class="wrap">
+    <div class="s-head">
+      <div><span class="eyebrow claude">When an AI drops out</span><h2>A usage limit<br>does not stop the work.</h2></div>
+      <p>Subscriptions have limits, and sign-ins expire. Tribunal records the AI that is out and moves its role to an AI that still works.</p>
+    </div>
+    <div class="cards">
+      <div class="card claude"><span class="k">Failover</span><h3>Roles move to the AIs left</h3><p>On a used-up limit, an expired sign-in or no answer, that AI is taken out and another one takes its role. If that leaves the review with the same AI as the plan or the build, it is marked "Low inspection independence" and recorded.</p></div>
+      <div class="card codex"><span class="k">Resume</span><h3>Picks up where it stopped</h3><p>When fewer than two AIs are usable, it stops and asks; when they are back, it carries on from where it stopped, also after the console was restarted.</p></div>
+      <div class="card agy"><span class="k">Stop means stop</span><h3>Stops at once</h3><p>Say "stop" in the chat or press Halt work: the running CLI is ended along with its child processes, and nothing resumes on its own after a restart.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="s dark" id="safety">
+  <div class="wrap">
+    <div class="s-head">
+      <div><span class="eyebrow">Safeguards</span><h2>Hand it the work,<br>keep the lines.</h2></div>
+      <p>When stuck it retries, swaps in another AI or replans on its own. The maker AI runs commands on this computer (watched, not sandboxed), so the four kinds of action below stop and wait for you. They are on by default and can be changed in AI settings → Permissions.</p>
+    </div>
+    <div class="four">
+      <div><b>01</b><span>Installs outside the project</span></div>
+      <div><b>02</b><span>Money · payments</span></div>
+      <div><b>03</b><span>Secrets · credentials</span></div>
+      <div><b>04</b><span>Irreversible acts like deploying or publishing</span></div>
+    </div>
+    <div class="rules">
+      <div class="rule"><h3>Scope check</h3><p>Allowed paths, protected paths, file count and changed lines from the order are checked by Tribunal, not by an AI.</p></div>
+      <div class="rule"><h3>The review fails closed</h3><p>A missing or broken review answer counts as a failure, not a pass.</p></div>
+      <div class="rule"><h3>No metered API</h3><p>The OpenAI, Anthropic, Gemini and Google API key variables are removed before a CLI is called. Only signed-in subscriptions are used.</p></div>
+      <div class="rule"><h3>Approval stops</h3><p>An unclear or sensitive scope, a command the guard caught, or a result outside its scope stops the run until you approve. Decline and it stops there.</p></div>
+      <div class="rule"><h3>Account data stays unread</h3><p>Sign-in tokens and passwords are never read. Accounts and limits are known only by asking each CLI.</p></div>
+      <div class="rule"><h3>The screen follows the record</h3><p>A value not on record shows as "no record", an estimate carries a ~. Watching does not change how a run turns out.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="s alt" id="cost">
+  <div class="wrap">
+    <div class="s-head">
+      <div><span class="eyebrow">Cost</span><h2>Tribunal is free;<br>the AIs are your subscriptions.</h2></div>
+      <p>Tribunal AI is open source under the MIT license. You do need at least two of the three CLIs below, each signed in with its own subscription, and every task uses up some of those limits.</p>
+    </div>
+    <div class="cards">
+      <div class="card claude"><span class="k">Anthropic</span><h3>Claude Code</h3><p>The <code>claude</code> CLI, signed in with a Claude subscription.</p><div class="meta">Default role · plan and decide</div></div>
+      <div class="card codex"><span class="k">OpenAI</span><h3>Codex</h3><p>The <code>codex</code> CLI, signed in with a ChatGPT subscription.</p><div class="meta">Default role · build</div></div>
+      <div class="card agy"><span class="k">Google</span><h3>Antigravity</h3><p>The <code>agy</code> CLI, signed in with a Google account.</p><div class="meta">Default role · review</div></div>
+    </div>
+    <p class="note">With all three, work goes on when one hits its limit. A task takes several AI calls, more with every automatic fix. The remaining limits are shown in the console's AI settings. Prices and limits are set, and changed, by each company.</p>
+  </div>
+</section>
+
+<section class="s" id="privacy">
+  <div class="wrap">
+    <div class="s-head">
+      <div><span class="eyebrow agy">Privacy</span><h2>No Tribunal account.<br>No Tribunal server.</h2></div>
+      <p>Everything runs on your computer. Nothing collects usage statistics or error reports. These are the connections that go out.</p>
+    </div>
+    <div class="ledger">
+      <div class="card">
+        <h4>What goes out</h4>
+        <dl>
+          <div><dt>Updates</dt><dd>Asks GitHub for the latest release every four hours, and downloads that file from GitHub when you press "Update now". No version or device details are attached. Turn the console's check off in AI settings → Updates; with <code>TRIBUNAL_NO_UPDATE_CHECK=1</code> nothing asks at all.</dd></div>
+          <div><dt>AI calls and the commands an AI runs</dt><dd>Each CLI sends to its own company. There is no Tribunal relay in between, and what is sent falls under that company's policy. Commands the maker AI runs (installing packages, say) may use the internet too.</dd></div>
+          <div><dt>The setup guide and git push</dt><dd>The setup guide runs each company's official install command after you confirm it. Only when you choose to push in "Export to git" does anything go to that project's remote.</dd></div>
+        </dl>
+      </div>
+      <div class="card">
+        <h4>What stays on this computer</h4>
+        <dl>
+          <div><dt>Task records · settings</dt><dd>The user data folder (macOS <code>~/Library/Application Support/Tribunal AI</code>, Windows <code>%APPDATA%\Tribunal AI</code>, Linux <code>~/.local/share/tribunal-ai</code>).</dd></div>
+          <div><dt>Worktrees</dt><dd><code>.director_worktrees/</code> inside the project, cleaned up when a result is applied or discarded.</dd></div>
+          <div><dt>AI CLI sign-ins</dt><dd>Kept by each CLI in its own way. Tribunal does not read those tokens.</dd></div>
+        </dl>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="s alt" id="news">
+  <div class="wrap">
+    <div class="s-head">
+      <div><span class="eyebrow">What's new</span><h2>New versions arrive<br>inside the app.</h2></div>
+      <p>When a new release is out, a card appears at the bottom right of the console. "Update now" swaps in a file checked against the sha256 GitHub publishes, then restarts.</p>
+    </div>
+    <div class="news" id="news-list">
+      <div class="rel"><div class="v"><b>3.2.0</b><span>Dec 6</span></div>
+        <ul><li>In-app update</li><li>Export results to git, and commit results already applied</li><li>Intel Mac installer, tidier "Try it" windows</li></ul>
+        <a class="more" href="https://github.com/01-june-0/tribunal-ai/releases/tag/v3.2.0">Release notes →</a></div>
+    </div>
+    <p class="note">The list comes from GitHub releases. <a href="https://github.com/01-june-0/tribunal-ai/blob/main/docs/CHANGELOG.md">Full change log (Korean) →</a></p>
+    <div class="star" id="star">
+      <p><b>If you like it, give it a star on GitHub.</b><small>Stars keep the work going and help other people find Tribunal AI.</small></p>
+      <a class="star-btn" href="https://github.com/01-june-0/tribunal-ai"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>Star on GitHub<span class="n" data-stars hidden></span></a>
+    </div>
+  </div>
+</section>
+
+<section class="s dark" id="install">
+  <div class="wrap">
+    <div class="s-head">
+      <div><span class="eyebrow">Install</span><h2>One line<br>installs it.</h2></div>
+      <p>No separate Python install is needed (uv fetches it), and no administrator rights. Paste the same line again to move to the latest code; your records stay.</p>
+    </div>
+    <div class="steps3">
+      <div class="card"><div class="n">1</div><h3>Paste one line</h3><p>On macOS · Linux in a terminal, on Windows in PowerShell. It makes a shortcut and opens the console.</p></div>
+      <div class="card"><div class="n">2</div><h3>Setup guide</h3><p>Walks you through cost, git, installing the AI CLIs and signing in. Install commands are each company's official ones, shown first and run only after you confirm.</p></div>
+      <div class="card"><div class="n">3</div><h3>First task</h3><p>Run a first task in a practice folder. Then pick your own project folder and write a goal.</p></div>
+    </div>
+    <div class="term">
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tab-mac" aria-controls="pane-mac" aria-selected="true">macOS · Linux</button>
+        <button role="tab" id="tab-win" aria-controls="pane-win" aria-selected="false" tabindex="-1">Windows</button>
+      </div>
+      <div class="pane" id="pane-mac" role="tabpanel" aria-labelledby="tab-mac">
+        <p class="hint">Open a terminal and paste · Apple silicon · Intel · Linux</p>
+        <div class="cmd"><code>curl -LsSf https://raw.githubusercontent.com/01-june-0/tribunal-ai/main/install.sh | sh</code><button class="copy" type="button">Copy</button></div>
+        <p class="after">On macOS, <b>Tribunal AI</b> appears in your own Applications folder (<code>~/Applications</code>) and opens in a window. On Linux it appears in the app menu and opens in the browser.</p>
+      </div>
+      <div class="pane" id="pane-win" role="tabpanel" aria-labelledby="tab-win" hidden>
+        <p class="hint">Open PowerShell and paste · Windows 10 · 11 (64-bit)</p>
+        <div class="cmd ps"><code>powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/01-june-0/tribunal-ai/main/install.ps1 | iex"</code><button class="copy" type="button">Copy</button></div>
+        <p class="after"><b>Tribunal AI</b> appears in the Start menu and on the desktop, and opens in a window.</p>
+      </div>
+    </div>
+    <div class="files">
+      <div>
+        <h3>Prefer an installer?</h3>
+        <p>There are double-click installers too. New versions come through the in-app update.</p>
+        <div class="dl" id="dl">
+          <a href="https://github.com/01-june-0/tribunal-ai/releases/latest" data-suffix="macos-arm64.dmg">macOS · Apple silicon <span>.dmg</span></a>
+          <a href="https://github.com/01-june-0/tribunal-ai/releases/latest" data-suffix="macos-x86_64.dmg">macOS · Intel <span>.dmg</span></a>
+          <a href="https://github.com/01-june-0/tribunal-ai/releases/latest" data-suffix="windows-x64-setup.exe">Windows <span>setup.exe</span></a>
+          <a href="https://github.com/01-june-0/tribunal-ai/releases/latest" data-suffix="linux-x86_64.AppImage">Linux <span>.AppImage</span></a>
+        </div>
+      </div>
+      <div class="warnbox">
+        <h4>Not signed yet</h4>
+        <p>The installers carry no Apple or Microsoft signature yet, so you get a warning the first time. The one-line install above avoids the warning.</p>
+        <p><b>macOS</b> — close the "unidentified developer" warning, then press "Open Anyway" at the bottom of System Settings → Privacy &amp; Security.</p>
+        <p><b>Windows</b> — in the "Windows protected your PC" window, choose "More info" → "Run anyway".</p>
+      </div>
+    </div>
+    <div class="faq">
+      <details><summary>What do I need?</summary><p>Git, and at least two signed-in AI CLIs (<code>claude</code> · <code>codex</code> · <code>agy</code>). The setup guide shows the official install commands for whatever is missing.</p></details>
+      <details><summary>Which projects does it work on?</summary><p>Any git folder. Pick an empty folder or a new non-git folder and it becomes a git project first. Test and build commands can be set per project.</p></details>
+      <details><summary>How do I update?</summary><p>Press "Update now" on the update card in the app. If you used the one-line install, pasting the same line again works too.</p></details>
+      <details><summary>How do I uninstall?</summary><p>For the one-line install, run <code>uninstall.sh</code> (macOS · Linux) or <code>uninstall.ps1</code> (Windows) from the same address the same way. For an installer: on macOS move the app to the Trash, on Windows remove it in Settings → Apps, and delete the AppImage file. Either way your records, projects and AI CLIs stay.</p></details>
+      <details><summary>How well tested is each system?</summary><p>Most tested with real tasks on macOS (Apple silicon). On Windows a person has checked the main features by hand; Linux has only been tested without a screen. The Intel Mac installer has been built but not yet opened on a real Intel Mac, and the in-app update gets its first end-to-end run with the next release. The test suite runs on all three systems on every commit.</p></details>
+      <details><summary>Something went wrong?</summary><p>Tell us in a <a href="https://github.com/01-june-0/tribunal-ai/issues">GitHub issue</a>. The repository is public, so check that no paths or secrets are in it.</p></details>
+    </div>
+    <p class="note" style="color:var(--muted)">The console has an English mode (the EN button); the documentation is in Korean.</p>
+  </div>
+</section>
+
+<section class="closing">
+  <div class="wrap">
+    <h2>Just say the goal.<br>Three of them review it.</h2>
+    <p>Free and open source · No Tribunal account · macOS · Windows</p>
+    <div class="cta-row">
+      <a class="btn primary" href="#install" data-os="mac">Install on macOS</a>
+      <a class="btn ghost" href="#install" data-os="win">Install on Windows</a>
+      <a class="star-btn" href="https://github.com/01-june-0/tribunal-ai"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>Star<span class="n" data-stars hidden></span></a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Tribunal AI · MIT License · Forked from <a href="https://github.com/digilogd-cmd/ai-dev-director">AI DEV DIRECTOR</a> v3.1.8 (MIT).</span>
+    <span><a href="https://github.com/01-june-0/tribunal-ai">GitHub</a> · <a href="https://github.com/01-june-0/tribunal-ai/tree/main/docs">Docs (Korean)</a> · <a href="https://github.com/01-june-0/tribunal-ai/releases">Releases</a></span>
+  </div>
+</footer>
+
+<script src="../assets/site.js"></script>
+</body>
+</html>
