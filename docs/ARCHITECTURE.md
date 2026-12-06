@@ -196,7 +196,8 @@ core/
 
 schemas/               지시서 · 제작 결과 · 감리 결과 · 판단 · 출처 기록 (pydantic)
 console/               한눈에 · 자세히 두 탭의 프런트엔드 (의존성 없는 정적 파일)
-scripts/               데모 콘솔, 폴더 선택, CLI 진단, 전송 실패 재시도
+site/                  소개 페이지 (GitHub Pages, scripts/build_site.py가 docs/images 사진과 묶음. 패키지에는 안 들어감)
+scripts/               데모 콘솔, 폴더 선택, CLI 진단, 전송 실패 재시도, 설치 파일 · 소개 페이지 만들기
 tests/                 스텁 CLI로 격리된 테스트
 ```
 

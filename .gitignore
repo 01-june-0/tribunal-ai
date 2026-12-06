@@ -19,3 +19,6 @@ config.local.yaml
 *.token
 *.db
 *.sqlite3
+
+# the landing page, assembled by scripts/build_site.py
+build/

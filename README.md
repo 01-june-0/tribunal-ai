@@ -3,6 +3,8 @@
 구독으로 로그인해 둔 AI 코딩 CLI 세 개(Claude Code, OpenAI Codex, Google Antigravity)를 **설계 · 제작 · 감리** 세 역할로 나눠 돌리고,
 목표 한 줄을 테스트와 독립 검토를 거친 코드로 바꾸는 로컬 개발 감독관입니다. 종량제 API는 쓰지 않습니다.
 
+**[소개 페이지](https://01-june-0.github.io/tribunal-ai/)** · [최신 릴리스](https://github.com/01-june-0/tribunal-ai/releases/latest)
+
 > **In English** — Tribunal AI is a local supervisor that runs three subscription AI coding CLIs (Claude Code, OpenAI Codex,
 > Google Antigravity) as **architect, maker and inspector**, and turns a one-line goal into code that has passed tests and an
 > independent review. Changes are made in an isolated git worktree and reach your project only when you apply them; the tests
@@ -57,7 +59,8 @@
 - **macOS** — 이 프로젝트를 실제로 돌리고 검증한 환경입니다.
 - Linux — Docker(화면 없음)에서 테스트 모음, 콘솔 켜고 끄기, 작업 흐름을 확인했습니다. 데스크톱 화면(폴더 선택 창 등)은 확인 전이고,
   터미널 창을 여는 기능은 대신 실행할 명령을 보여 줍니다.
-- Windows — 테스트 모음과 설치가 GitHub Actions에서 통과합니다. 사람이 화면을 직접 써 본 적은 아직 없습니다.
+- Windows — 테스트 모음과 설치가 GitHub Actions에서 통과합니다. 사람이 실제 Windows에서 「실행해 보기」, 결과 적용, 「git으로
+  내보내기」 · 「git으로 커밋」을 확인했습니다(2026-12).
 - 세 운영체제 모두 커밋마다 자동으로 시험합니다(`.github/workflows/tests.yml`).
 - Python 3.9 이상, Git (테스트 모음은 3.9와 3.13에서 모두 통과)
 - 로그인된 CLI 중 최소 두 개: `claude`, `codex`, `agy`. 구독 로그인 세션을 그대로 씁니다. API 키는 필요 없고, 있어도 무시됩니다.
@@ -106,8 +109,8 @@ curl -LsSf https://raw.githubusercontent.com/01-june-0/tribunal-ai/main/uninstal
 powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/01-june-0/tribunal-ai/main/uninstall.ps1 | iex"
 ```
 
-두 번 눌러 설치하는 설치 파일(macOS `.dmg`, Windows 설치 파일, Linux AppImage)도 만들 수 있게 준비했습니다. 아직 공개 릴리스는
-없고, 서명이 없어 처음 열 때 경고가 나옵니다([docs/PACKAGING.md](docs/PACKAGING.md) 8절).
+두 번 눌러 설치하는 설치 파일(macOS `.dmg`, Windows 설치 파일, Linux AppImage)은 [릴리스](https://github.com/01-june-0/tribunal-ai/releases/latest)에
+있습니다. 서명이 없어 처음 열 때 경고가 나옵니다([docs/PACKAGING.md](docs/PACKAGING.md) 8절). 새 버전은 앱 안의 업데이트 카드로 받습니다.
 
 ## 저장소에서 돌리기 (개발용)
 
