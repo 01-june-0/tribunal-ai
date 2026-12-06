@@ -181,6 +181,7 @@ core/
   result_manager.py    결과물 보기 · 적용 · 폐기
   run_preview.py       결과물 실행해 보기 (실행 방법, 임시 복사본, 터미널 창)
   git_export.py        결과물을 새 git 브랜치로 커밋, 올리기와 초안 PR
+  updates.py  self_update.py   새 릴리스 확인과 앱 안 업데이트 (내려받기 · sha256 확인 · 바꿔치기 도우미)
   bootstrap.py  project_inventory.py  git_manager.py            프로젝트 준비와 작업 사본
   process_runner.py    모든 외부 명령 실행 (시간 제한, 프로세스 트리 종료)
   cli_runner.py        읽기 전용 CLI 호출 (제작 제안, Google 역할)

@@ -127,6 +127,33 @@ def project_registry() -> list:
     return sorted(seen.values(), key=lambda e: (e['last_mission'] is None, -(e['missions']), e['name']))
 
 
+def _update_setting_path() -> Path:
+    return data_dir() / 'update-setting.json'
+
+
+def update_auto() -> bool:
+    """「업데이트 자동 확인」: on unless switched off on the card."""
+    try:
+        return bool(json.loads(_update_setting_path().read_text(encoding='utf-8')).get('auto', True))
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
+def save_update_auto(on: bool) -> bool:
+    _update_setting_path().parent.mkdir(parents=True, exist_ok=True)
+    _update_setting_path().write_text(json.dumps({'auto': on}), encoding='utf-8')
+    return on
+
+
+def _release_when_failed() -> None:
+    """A download or check that failed lets work start again (a started helper ends this console instead)."""
+    from core import self_update
+    while self_update.state()['phase'] == 'downloading':
+        threading.Event().wait(0.5)
+    if self_update.state()['phase'] == 'failed':
+        d.UPDATING.clear()
+
+
 class CompanionHandler(d.DashboardHandler):
     def do_GET(self):
         if not d.is_request_origin_allowed(self.headers, self.server.server_address[1])[0]:
@@ -160,6 +187,10 @@ class CompanionHandler(d.DashboardHandler):
             from core import apply_setting
             return self._send_json({'auto_apply': apply_setting.current(d.load_config()), 'choices': list(apply_setting.CHOICES),
                                     'source': 'console' if apply_setting.saved() else 'config'})
+        if path == '/ops/update':               # the update card: a newer release, and whether this copy can install it
+            from core import self_update, updates
+            auto = update_auto()
+            return self._send_json({**self_update.plan(updates.check(fetch=auto)), 'auto': auto})
         if path == '/ops/version':              # this copy's version and whether a newer release exists (core/updates.py)
             from core import updates
             return self._send_json(updates.check())
@@ -212,6 +243,44 @@ class CompanionHandler(d.DashboardHandler):
             except ValueError as exc:
                 return self._send_json({'error': str(exc)}, 400)
         return super().do_GET()
+
+    def start_update(self):
+        """「지금 업데이트」: refused while anything works; otherwise new work is held back, the release file is downloaded
+        and checked, and the helper takes over once this console and its windows are gone (core/self_update.py)."""
+        from core import app_window, self_update, updates
+        if self_update.state()['phase'] in ('downloading', 'restarting'):
+            return {'status': 'busy', 'message': '업데이트가 이미 진행 중입니다.'}, 409
+        d.UPDATING.set()                           # first: no task can start between the check below and the hand-over
+        if not d.work_idle():
+            d.UPDATING.clear()
+            return {'status': 'busy', 'message': '작업이 끝난 뒤에 업데이트할 수 있습니다.'}, 409
+        check = updates.check()
+        the_plan = self_update.plan(check)
+        if not the_plan['can_install']:
+            d.UPDATING.clear()
+            return {'status': 'refused', 'reason': the_plan['why_not'] or 'no newer release'}, 409
+        server = self.server
+
+        def current():                             # read at the hand-over, not now: windows open and close meanwhile
+            windows = app_window.other_windows(os.getpid())
+            return {'pids': [os.getpid(), *windows], 'windows': windows}
+
+        def shutdown(windows):
+            import psutil
+            server.stopping = True
+            for pid in windows:                    # the app windows: they would only show a console that is gone
+                try:
+                    if app_window._alive(pid):     # still that window (its number not taken by another program)
+                        psutil.Process(pid).terminate()
+                except Exception:
+                    pass
+            threading.Thread(target=server.shutdown, name='director-update-shutdown', daemon=True).start()
+
+        started = self_update.begin(check, current, d.work_idle, shutdown)
+        if not started:                            # another one won the race: its own hold on new work stays
+            return {'status': 'busy', 'message': '업데이트가 이미 진행 중입니다.'}, 409
+        threading.Thread(target=_release_when_failed, name='director-update-watch', daemon=True).start()
+        return {'status': 'started', 'version': check.get('latest')}, 200
 
     def authorized(self):
         return secrets.compare_digest(self.headers.get('X-Tribunal-Token', ''), self.server.bridge_token)
@@ -401,6 +470,25 @@ class CompanionHandler(d.DashboardHandler):
                 current = ''
             result = pick_folder(current)
             return self._send_json(result, 409 if 'error' in result else 200)
+        if self.path in ('/ops/update/check', '/ops/update/install', '/ops/update/auto', '/ops/update/seen'):
+            # 「업데이트 확인」, 「지금 업데이트」, the automatic-check switch, and closing the last update's outcome
+            try:
+                size = int(self.headers.get('Content-Length') or 0)
+                body = json.loads(self.rfile.read(size).decode('utf-8') or '{}') if 0 < size <= 1024 else {}
+            except (ValueError, OSError, UnicodeDecodeError):
+                body = {}
+            if not d.is_request_origin_allowed(self.headers, self.server.server_address[1])[0] or not self.authorized():
+                return self._send_json({'error': 'local authenticated request required'}, 403)
+            body = body if isinstance(body, dict) else {}
+            from core import self_update, updates
+            if self.path == '/ops/update/check':
+                return self._send_json({**self_update.plan(updates.check(force=True)), 'auto': update_auto()})
+            if self.path == '/ops/update/auto':
+                return self._send_json({'auto': save_update_auto(bool(body.get('auto')))})
+            if self.path == '/ops/update/seen':
+                self_update.clear_result()
+                return self._send_json({'ok': True})
+            return self._send_json(*self.start_update())
         if self.path in ('/ops/export-plan', '/ops/export', '/ops/export-push-plan', '/ops/export-push'):
             # 「git으로 내보내기」 (core/git_export.py): what a branch would hold, making it, and publishing it. The push
             # is a separate request the page sends only after the person confirmed the remote and the branch.
@@ -415,6 +503,8 @@ class CompanionHandler(d.DashboardHandler):
             run_id = str(body.get('run_id') or '')
             if not re.fullmatch(r'RUN-[A-Za-z0-9-]{1,80}', run_id):
                 return self._send_json({'error': 'run_id required'}, 400)
+            if d.UPDATING.is_set() and self.path != '/ops/export-plan':
+                return self._send_json({'status': 'busy', 'message': d.UPDATING_MESSAGE}, 409)
             from core import git_export
             try:
                 if self.path == '/ops/export-plan':

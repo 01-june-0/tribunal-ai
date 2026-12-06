@@ -42,6 +42,9 @@ ACTIVE_RUN_WINDOW_SEC = 900            # a non-terminal run older than this is t
 # In-process guard against concurrent DEV_TASK execution (project key -> run_id)
 _RUN_LOCK = threading.Lock()
 _ACTIVE_PROJECTS = {}
+# 「지금 업데이트」 is downloading or handing over (core/self_update.py): nothing new may start meanwhile
+UPDATING = threading.Event()
+UPDATING_MESSAGE = "업데이트를 설치하는 중입니다. 다시 켜진 뒤에 해 주세요."
 
 BUSY_MESSAGE = "BUSY: A run is already active for this project."
 
@@ -211,8 +214,25 @@ def new_chat_session() -> dict:
     return {"status": "ok", "session_id": new_id, "previous_session_id": prev}
 
 
-def _busy_anywhere() -> Optional[str]:
-    """A reason the screen cannot be started over now (ARCHITECT answering, a task running), or None."""
+def work_idle() -> bool:
+    """Nothing is working: no request being answered, no task, approval or apply under way, no AI call running, and no
+    task running in another process (`director mission` outside the console). For 「지금 업데이트」."""
+    if _busy_anywhere(updating=False):
+        return False
+    try:
+        from core import usage
+        from core.mission import _pid_alive
+        if usage.running_now():
+            return False
+        return not any(m.get("status") == "RUNNING" and _pid_alive(m.get("owner_pid")) for m in MissionStore().all())
+    except Exception:
+        return False                               # cannot tell: treat as busy
+
+
+def _busy_anywhere(updating: bool = True) -> Optional[str]:
+    """A reason the screen cannot be started over now (ARCHITECT answering, a task running, an update installing), or None."""
+    if updating and UPDATING.is_set():
+        return UPDATING_MESSAGE
     if chat_in_flight():
         return ARCHITECT_WORKING_MESSAGE
     from core.result_manager import _APPLY_INFLIGHT
@@ -449,6 +469,8 @@ def submit_chat(msg: str, request_id: str = "") -> dict:
     - otherwise                    -> runs handle_chat_message once -> {"status": "accepted"}"""
     if not msg or not msg.strip():
         return {"status": "empty"}
+    if UPDATING.is_set():
+        return {"status": "busy", "reason": "updating", "message": UPDATING_MESSAGE}
     rid = (request_id or "").strip() or uuid.uuid4().hex
     with _CHAT_STATE_LOCK:
         if rid in _RECENT_CHAT_REQUESTS:
@@ -771,6 +793,8 @@ def inspect_run(run_id: str) -> dict:
 def approve_run(run_id: str, request_id: str = "", note: str = "") -> dict:
     invalidate_status_cache()
     """Explicit dashboard approval: one approve/resume per run, idempotent per request_id, executed in the background."""
+    if UPDATING.is_set():
+        return {"status": "busy", "message": UPDATING_MESSAGE}
     rid = (request_id or "").strip() or uuid.uuid4().hex
     with _APPROVAL_LOCK:
         if rid in _RECENT_APPROVAL_REQUESTS:
@@ -1081,6 +1105,8 @@ def start_goal_mission(project_path: str, goal: str, profile: Optional[str] = No
     the background. Used by the bridge and the CLI. Returns {status: started|busy|question|escalated|
     rejected, ...}; nothing here bypasses the entry gate or the Scope Guard."""
     from core.bootstrap import prepare_project
+    if UPDATING.is_set():
+        return {"status": "busy", "message": UPDATING_MESSAGE}
     sid = active_session_id()
     cm = ChatManager()
     if not cm.get_session(sid):
@@ -1208,6 +1234,8 @@ def decide_mission(mission_id: str, action: str, reason: str = "", max_steps: Op
     """A decision about a finished mission: apply its deliverable, discard it, extend its budget and continue,
     or send a blocked step back to ARCHITECT planning. The stopped run itself is never approved by this."""
     from core.mission import deliverable_run_id
+    if UPDATING.is_set() and action != "discard":
+        return {"status": "busy", "message": UPDATING_MESSAGE}
     store = MissionStore()
     m = store.load(mission_id)
     if not m:
@@ -3322,6 +3350,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             request_id = params.get('request_id', [''])[0]
             if not run_id:
                 result = {"status": "error", "error": "run_id required"}
+            elif UPDATING.is_set() and self.path in ('/result/apply', '/result/discard', '/result/clear'):
+                result = {"status": "busy", "message": UPDATING_MESSAGE}
             else:
                 rm = _result_manager()
                 invalidate_status_cache()

@@ -112,6 +112,24 @@ def install_tribunal(py: Path, work: Path, offline: bool) -> None:
          py / ("Lib" if system() == "windows" else "lib")], stdout=subprocess.DEVNULL)
 
 
+def asset_suffix() -> str:
+    """The end of this system's installer name in a release; the updater picks its file by it (core/self_update.py)."""
+    if system() == "mac":
+        return f"macos-{'x86_64' if arch() == 'x64' else arch()}.dmg"
+    if system() == "windows":
+        return "windows-x64-setup.exe"
+    return f"linux-{'x86_64' if arch() == 'x64' else 'aarch64'}.AppImage"
+
+
+def write_marker(py: Path) -> None:
+    """tribunal-bundle.json in the Python folder: what kind of copy this is, for the in-app update. Written before the
+    macOS app is signed, so it is covered by the signature."""
+    import json
+    kind = {"mac": "mac-app", "windows": "windows-setup", "linux": "appimage"}[system()]
+    (py / "tribunal-bundle.json").write_text(json.dumps({"kind": kind, "suffix": asset_suffix(), "version": version()}),
+                                             encoding="utf-8")
+
+
 def notices(py: Path, out: Path) -> None:
     """THIRD-PARTY-NOTICES.txt: the licence text of Python and of every package inside. A package without one stops
     the build - a silent gap would be worse."""
@@ -194,7 +212,7 @@ def build_mac(py: Path, work: Path, out: Path) -> Path:
 """, encoding="utf-8")
     run(["codesign", "--force", "--deep", "--sign", "-", app])           # ad hoc: no identity, no notarisation
     os.symlink("/Applications", work / "dmg" / "Applications")
-    dmg = out / f"Tribunal-AI-{version()}-macos-{'x86_64' if arch() == 'x64' else arch()}.dmg"      # Intel: named as on Linux
+    dmg = out / f"Tribunal-AI-{version()}-{asset_suffix()}"      # Intel: x86_64, named as on Linux
     dmg.unlink(missing_ok=True)
     run(["hdiutil", "create", "-volname", NAME, "-srcfolder", work / "dmg", "-ov", "-format", "UDZO", dmg])
     return dmg
@@ -295,7 +313,7 @@ def build_linux(py: Path, work: Path, out: Path, appimagetool: str) -> Path:
     (appdir / "tribunal-ai.desktop").write_text(
         "[Desktop Entry]\nType=Application\nName=Tribunal AI\nIcon=tribunal-ai\nExec=AppRun\nTerminal=false\n"
         "Categories=Development;\nComment=Claude Code, Codex and Antigravity as one coding team\n", encoding="utf-8")
-    image = out / f"Tribunal-AI-{version()}-linux-{'x86_64' if arch() == 'x64' else 'aarch64'}.AppImage"
+    image = out / f"Tribunal-AI-{version()}-{asset_suffix()}"
     env = dict(os.environ, ARCH="x86_64" if arch() == "x64" else "aarch64")
     run([appimagetool, "--no-appstream", appdir, image], env=env)
     return image
@@ -314,6 +332,7 @@ def main() -> None:
         work = Path(tmp)
         py = standalone_python(work, args.offline)
         install_tribunal(py, work, args.offline)
+        write_marker(py)
         notices(py, work / "THIRD-PARTY-NOTICES.txt")
         made = {"mac": lambda: build_mac(py, work, out),
                 "windows": lambda: build_windows(py, work, out, args.iscc),

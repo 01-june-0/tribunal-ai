@@ -61,14 +61,17 @@ def test_stage_only_calls_known_read_endpoints_and_the_chat_post():
                       "/ops/permissions",               # what the agent-mode Maker asks about first (AI settings > Permissions)
                       "/ops/open",                      # /ops/open-project (the pattern stops at "-"): opens the folder, changes nothing
                       "/result/clear",                  # the kept working copy of an applied result outside a task
-                      "/result", "/run/inspect"}                       # read-only: what changed, and the ORDER of a run awaiting approval
-    assert js.count("method:'POST'") == 15                            # writes: chat to ARCHITECT, a role change, a delivery decision, AI settings, "check now", AI status recheck, account actions, approve / reject a run, apply / discard a result that has no mission, open the project folder, try a result (plan + start), clear the kept copy of an applied result outside a task, a permission switch, the 결과 적용 switch
+                      "/result", "/run/inspect",                       # read-only: what changed, and the ORDER of a run awaiting approval
+                      "/ops/update", "/ops/hello"}                     # the update card, and "is the new version up yet"
+    assert js.count("method:'POST'") == 16                            # writes: chat to ARCHITECT, a role change, a delivery decision, AI settings, "check now", AI status recheck, account actions, approve / reject a run, apply / discard a result that has no mission, open the project folder, try a result (plan + start), clear the kept copy of an applied result outside a task, a permission switch, the 결과 적용 switch
     assert "fetch(kind==='approve'?'/run/approve':'/run/reject',{method:'POST'" in js
     assert "fetch(kind==='apply'?'/result/apply':'/result/discard',{method:'POST'" in js
     assert set(re.findall(r"accountPost\('(/[a-z/_]+)", js)) == {"/ops/ai/account", "/ops/ai/account/reveal"}     # both go through the one token-carrying helper
     assert "'X-Tribunal-Token':roleToken" in js                        # the role change carries the local token
     # 「git으로 내보내기」: one token-carrying helper (the 15th POST) for the plan, the branch, and the push
     assert set(re.findall(r"gxPost\('(/[a-z/_-]+)", js)) == {"/ops/export-plan", "/ops/export", "/ops/export-push-plan", "/ops/export-push"}
+    # the update card (the 16th POST): check, install, the automatic-check switch, closing the last outcome
+    assert set(re.findall(r"updPost\('(/[a-z/_-]+)", js)) == {"/ops/update/check", "/ops/update/install", "/ops/update/auto", "/ops/update/seen"}
 
 
 def test_folder_picker_needs_the_local_token_and_returns_the_chosen_path(http_server, monkeypatch):

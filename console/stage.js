@@ -622,6 +622,96 @@ function setupExport(){
   };
 }
 
+// ------------------------------------------------------------------ 새 버전 (core/updates.py, core/self_update.py)
+// A newer GitHub release shows a card at the bottom right: what changed, 「나중에」 and 「지금 업데이트」 (refused while
+// work runs). Installing downloads and checks the release's file, then the console closes and the new version opens.
+let upd=null,updTimer=null,updBusy=false,updBack=false,updStarted=false;
+const UPD_LATER='tribunal.update.later';
+function updLater(){try{return localStorage.getItem(UPD_LATER);}catch(e){return null;}}
+function setUpdLater(v){try{if(v)localStorage.setItem(UPD_LATER,v);else localStorage.removeItem(UPD_LATER);}catch(e){/* only this browser forgets */}}
+const UPD_WHY={'source checkout':T('저장소에서 직접 실행 중입니다. git pull로 받아 주세요.'),
+  'installed some other way':T('pip 같은 다른 방법으로 설치된 사본입니다. 설치한 방법으로 새 버전을 받아 주세요.'),
+  'uv not found':T('uv를 찾지 못했습니다. 설치 한 줄을 다시 실행하면 새 버전이 설치됩니다.'),
+  'cannot find the installed program':T('설치된 프로그램 위치를 찾지 못했습니다. 새 설치 파일을 받아 다시 설치해 주세요.'),
+  'no file for this system in the release':T('이 릴리스에는 이 컴퓨터용 설치 파일이 없습니다.'),
+  "the app's folder is not writable":T('앱이 있는 폴더에 쓸 수 없습니다. 새 설치 파일을 받아 직접 바꿔 주세요.'),
+  "the AppImage's folder is not writable":T('AppImage가 있는 폴더에 쓸 수 없습니다. 새 파일을 받아 직접 바꿔 주세요.')};
+const UPD_STEP={wait:T('Tribunal이 꺼지기를 기다리다 시간이 지났습니다'),mount:T('설치 파일을 열지 못했습니다'),copy:T('새 버전을 복사하지 못했습니다'),
+  swap:T('바꾸지 못해 옛 버전을 그대로 두었습니다'),install:T('설치하지 못했습니다')};
+const workRunning=()=>!!(lastModel&&(((lastModel.working||[]).length)||(lastModel.mission&&lastModel.mission.live)));
+async function updPost(path,body){if(!roleToken)await pollRoles();
+  const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Tribunal-Token':roleToken||''},body:JSON.stringify(body||{})});
+  const out=await r.json().catch(()=>({}));if(r.status===403)throw Error(T('잠시 뒤 다시 눌러 주세요.'));return out;}
+async function pollUpdate(){
+  try{upd=await getJSON('/ops/update');updBack=false;}
+  catch(e){if(updStarted||(upd&&upd.state&&upd.state.phase==='restarting')){updBack=true;waitForNewVersion();return;}}   // gone after 「지금 업데이트」: being replaced
+  paintUpdate();paintUpdatePrefs();clearTimeout(updTimer);
+  const ph=upd&&upd.state&&upd.state.phase;if(ph==='failed'||ph==='idle')updStarted=false;updTimer=setTimeout(pollUpdate,ph==='downloading'?1000:ph==='restarting'?1200:5*60*1000);
+}
+async function waitForNewVersion(){             // the console is being replaced: reload when the new one answers
+  paintUpdate();
+  for(let i=0;i<400;i++){await new Promise(r=>setTimeout(r,1500));
+    try{const r=await fetch('/ops/hello',{cache:'no-store'});if(r.ok){location.reload();return;}}catch(e){/* not back yet */}}
+}
+function paintUpdate(){
+  const box=$('update-card'),u=upd,r=u&&u.result,ph=u&&u.state&&u.state.phase;
+  const offer=u&&u.newer&&(updLater()!==u.latest||ph==='downloading'||ph==='restarting'||ph==='failed');
+  const wizard=!!document.getElementById('setup');   // the first-run helper is modal: the card waits until it closes
+  const sig=JSON.stringify([r,offer&&[u.latest,u.highlights,u.can_install,u.why_not,u.state],updBack,updBusy,workRunning(),wizard]);
+  if(box.dataset.sig===sig)return;box.dataset.sig=sig;
+  const held=box.contains(document.activeElement)?document.activeElement.dataset.act:null;
+  box.replaceChildren();box.hidden=!(r||offer)||wizard;if(box.hidden)return;
+  const head=el('div','','upd-head');
+  if(r&&!offer){                                 // what the last update did, once
+    head.append(el('span',r.ok?'✓':'!','upd-icon'+(r.ok?'':' bad')),el('b',r.ok?T('{0}(으)로 업데이트했습니다',r.version):T('업데이트하지 못했습니다')));
+    box.append(head);if(!r.ok)box.append(el('small',(UPD_STEP[r.step]||r.step||'')+' · '+T('기록: update.log'),'upd-note'));
+    const row=el('div','','upd-actions'),ok=el('button',T('닫기'));ok.type='button';ok.dataset.act='seen';
+    ok.onclick=async()=>{ok.disabled=true;try{await updPost('/ops/update/seen');}catch(e){/* shown again next time */}upd.result=null;paintUpdate();};
+    row.append(ok);box.append(row);if(held)ok.focus();return;
+  }
+  head.append(el('span','⬇','upd-icon'),el('b',T('새 버전')),el('small',String(u.current||'?').replace(/^v/,'')+' → '+String(u.latest).replace(/^v/,'')));box.append(head);
+  if(updBack||ph==='restarting'){box.append(el('small',T('설치하고 다시 켜는 중입니다. 잠시 기다려 주세요.'),'upd-note'));return;}
+  if(ph==='downloading'){const p=u.state.progress;box.append(el('small',p==null?T('내려받는 중…'):T('내려받는 중 {0}%',p),'upd-note'));
+    const bar=el('div','','upd-bar'),fill=el('i');fill.style.width=(p==null?30:p)+'%';bar.append(fill);box.append(bar);return;}
+  if((u.highlights||[]).length){const list=el('ul','','upd-list');for(const h of u.highlights)list.append(el('li',h));box.append(list);}
+  const notes=safeLink(u.url,T('바뀐 점 보기')+' →');if(notes)box.append(notes);
+  if(ph==='failed')box.append(el('small',T('업데이트하지 못했습니다 · {0}',u.state.error||''),'upd-note bad'));
+  box.append(el('small',u.can_install?T('설치하는 동안 콘솔이 잠깐 꺼졌다가 새 버전으로 다시 켜집니다.'):(UPD_WHY[u.why_not]||u.why_not||''),'upd-note'));
+  const row=el('div','','upd-actions'),later=el('button',T('나중에'));later.type='button';later.dataset.act='later';
+  later.onclick=()=>{setUpdLater(u.latest);paintUpdate();};row.append(later);
+  if(u.can_install){const go=el('button',updBusy?T('처리 중…'):T('지금 업데이트'));go.type='button';go.className='primary';go.dataset.act='install';
+    const busy=workRunning();go.disabled=updBusy||busy;if(busy)go.title=T('작업이 끝난 뒤에 업데이트할 수 있습니다.');
+    go.onclick=()=>installUpdate(u);row.append(go);}
+  box.append(row);if(held){const again=row.querySelector('[data-act="'+held+'"]');if(again&&!again.disabled)again.focus();}
+}
+async function installUpdate(u){
+  if(updBusy||workRunning())return;
+  if(!confirm(T('{0}(으)로 업데이트할까요? 콘솔이 잠깐 꺼졌다가 새 버전으로 다시 켜집니다.',u.latest)))return;
+  updBusy=true;paintUpdate();
+  try{const out=await updPost('/ops/update/install');
+    if(out.status==='started'){upd.state={phase:'downloading',progress:0};updStarted=true;}
+    else notice(T('업데이트를 시작하지 못했습니다 · ')+(out.message?T(out.message):UPD_WHY[out.reason]||out.reason||out.status||''));}
+  catch(e){notice(T('요청 실패 · ')+e.message);}
+  finally{updBusy=false;delete $('update-card').dataset.sig;paintUpdate();clearTimeout(updTimer);updTimer=setTimeout(pollUpdate,800);}
+}
+function paintUpdatePrefs(){                     // AI 설정 → 업데이트: the version, the automatic check, 「지금 확인」
+  const box=$('ai-update');if(!box||!upd||box.contains(document.activeElement))return;
+  const head=el('div','','ai-perms-head'),title=el('b',T('업데이트'));title.id='ai-update-title';
+  const said=upd.newer?T('새 버전 {0}이 있습니다.',upd.latest):upd.latest?T('최신 버전입니다.'):upd.last_ok===false?T('새 버전을 확인하지 못했습니다(인터넷 연결이나 GitHub).'):T('아직 나온 릴리스가 없습니다.');
+  head.append(title,el('p',T('지금 버전 {0}',upd.current||'?')+' · '+said,'ai-note'));
+  const row=el('label','','ai-perm'),t=el('div'),cb=el('input');cb.type='checkbox';cb.checked=!!upd.auto;
+  t.append(el('b',T('새 버전 자동 확인')),el('small',T('켜 두면 몇 시간마다 GitHub에서 새 릴리스를 확인합니다. 보내는 정보는 없습니다.')));
+  cb.onchange=async()=>{cb.disabled=true;try{const out=await updPost('/ops/update/auto',{auto:cb.checked});upd.auto=out.auto;}catch(e){cb.checked=!cb.checked;notice(T('설정 저장 실패 · ')+e.message);}cb.disabled=false;};
+  row.append(t,cb);
+  const now=el('button',T('지금 확인'));now.type='button';now.className='ghost';
+  now.onclick=async()=>{now.disabled=true;now.textContent=T('확인 중…');
+    try{const out=await updPost('/ops/update/check');upd=out;setUpdLater(null);delete $('update-card').dataset.sig;paintUpdate();
+      notice(out.newer?T('새 버전 {0}이 있습니다.',out.latest):out.last_ok===false?T('새 버전을 확인하지 못했습니다(인터넷 연결이나 GitHub).'):T('최신 버전입니다.'));}
+    catch(e){notice(T('요청 실패 · ')+e.message);}
+    finally{box.replaceChildren();paintUpdatePrefs();}};
+  box.replaceChildren(head,row,now);
+}
+
 // A run that passed outside any mission (a task approved at its very start runs on its own) has no card: its result is
 // listed under the card so it can be read, applied or discarded here too.
 function looseResults(){
@@ -1208,7 +1298,7 @@ function stinger(m){
   const s=$('stinger');s.replaceChildren(el('small',m.w?(AI[m.w.provider]||{name:''}).name+' · '+(m.w.role||''):'TRIBUNAL'),el('strong',PHASE[m.phase].word));
   s.style.setProperty('--c',actorColor(m));s.classList.remove('show');void s.offsetWidth;s.classList.add('show');
 }
-function paint(m){lastModel=m;stinger(m);paintNow(m);paintMission(m);paintContinue(m);paintWork(m);paintLog(m);paintScene(m);firstPaint=false;document.body.classList.add('ready');if(result)paintResult();}
+function paint(m){lastModel=m;stinger(m);paintNow(m);paintMission(m);paintContinue(m);paintWork(m);paintLog(m);paintScene(m);if(upd)paintUpdate();firstPaint=false;document.body.classList.add('ready');if(result)paintResult();}
 const params=new URLSearchParams(location.search);
 function repaint(){paint(liveModel());}
 
@@ -1517,7 +1607,7 @@ async function send(text){
     const pending=fetch('/chat',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'},body});
     $('chat-text').value='';grow();setTimeout(pollChat,600);
     const res=await pending,out=await res.json().catch(()=>({}));
-    if(out.status==='busy'){restore(text);notice(T('ARCHITECT가 이전 요청을 처리하고 있습니다. 잠시 뒤 다시 보내 주세요.'));}
+    if(out.status==='busy'){restore(text);notice(out.reason==='updating'?T('업데이트를 설치하는 중입니다. 다시 켜진 뒤에 해 주세요.'):T('ARCHITECT가 이전 요청을 처리하고 있습니다. 잠시 뒤 다시 보내 주세요.'));}
     else if(out.status==='error'||!res.ok)notice(T('ARCHITECT가 응답하지 못했습니다 · ')+(out.error||res.status)+T(' · 보낸 내용은 대화 기록에 남아 있습니다'));
   }catch(e){restore(text);notice(T('전송 실패 · ')+e.message+T(' · 대화 기록에 이미 들어갔는지 확인한 뒤 다시 보내 주세요'));}
   finally{sending=false;btn.disabled=false;btn.textContent=T('보내기');pollChat();pollActivity();}
@@ -1556,6 +1646,7 @@ function start(){
     catch(e){notice(T('폴더를 열지 못했습니다 · ')+e.message);}};
   setupFreshMenu();
   setupExport();
+  setTimeout(pollUpdate,8000);                 // a little after start, as k-term-ai does; then every few minutes
   $('top-project').onclick=async()=>{const b=$('top-project');if(b.disabled)return;b.disabled=true;b.textContent=T('폴더 선택 창이 열려 있습니다…');
     try{const r=await chooseProjectFolder();if(r)notice(r.ok?T('작업 폴더를 바꿨습니다 · ')+r.path:T('선택할 수 없는 폴더입니다 · ')+r.message);}
     catch(e){notice(T('폴더 선택 창을 열지 못했습니다 · ')+e.message+T(' (자세히 탭에서 경로를 직접 입력할 수 있습니다)'));}

@@ -5,6 +5,7 @@ name: bundles
 
 on:
   workflow_dispatch:
+  workflow_call:                    # release.yml builds the installers it attaches to a release with this
   push:
     branches: [main]
     # The installers carry the whole app, so any change to it rebuilds them; only changes that cannot reach an

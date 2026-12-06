@@ -760,3 +760,25 @@ body.fresh-open #topbar{z-index:7}   /* the open 「새로 시작」 menu stays 
 #now-steps li.ok .mark{color:var(--ok)}#now-steps li.off .mark{color:var(--muted)}#now-steps li.bad .mark{color:#ff8a8a}#now-steps li.refused .mark{color:var(--warn)}#now-steps li.nonzero .mark{color:var(--muted)}
 .step-out{grid-column:1/-1;margin-top:2px}
 .step-out summary{cursor:pointer;color:var(--muted);font-size:var(--fs-sm)}
+
+/* the update card (core/self_update.py): bottom right, above the message box */
+#update-card{position:fixed;z-index:5;right:18px;bottom:132px;width:min(340px,calc(100vw - 36px));padding:14px 16px;border-radius:16px;display:grid;gap:8px;background:rgba(9,14,27,.96);box-shadow:0 20px 60px #000a}
+#update-card[hidden]{display:none}
+#update-card .upd-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#update-card .upd-head small{color:var(--muted);font-size:var(--fs-sm);font-family:var(--num)}
+#update-card .upd-icon{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:8px;background:#6aa5ff22;color:#9cc3ff;font-size:13px}
+#update-card .upd-icon.bad{background:#ff8a8a22;color:#ff8a8a}
+#update-card .upd-list{margin:0;padding-left:18px;font-size:var(--fs-sm);display:grid;gap:3px;overflow-wrap:anywhere}
+#update-card .upd-list li::marker{content:"✓  ";color:#7fe0a0}
+#update-card a{color:#9cc3ff;font-size:var(--fs-sm)}
+#update-card .upd-note{color:var(--muted);font-size:var(--fs-sm);overflow-wrap:anywhere}
+#update-card .upd-note.bad{color:#ff8a8a}
+#update-card .upd-bar{height:6px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden}
+#update-card .upd-bar i{display:block;height:100%;background:#6aa5ff;transition:width .3s}
+#update-card .upd-actions{display:flex;justify-content:flex-end;gap:8px}
+#update-card .upd-actions button{height:32px;padding:0 14px;border-radius:8px;border:1px solid var(--line2);background:rgba(255,255,255,.06);color:var(--text);font:inherit;font-size:var(--fs-sm);cursor:pointer}
+#update-card .upd-actions button.primary{background:#6aa5ff;border-color:#6aa5ff;color:#06101c;font-weight:700}
+#update-card .upd-actions button:disabled{opacity:.6;cursor:default}
+#ai-update{display:grid;gap:8px}
+#ai-update>button{justify-self:start;height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);background:rgba(255,255,255,.06);color:var(--text);font:inherit;font-size:var(--fs-sm);cursor:pointer}
+@media(prefers-reduced-motion:reduce){#update-card .upd-bar i{transition:none}}
