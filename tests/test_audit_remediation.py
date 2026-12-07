@@ -319,7 +319,7 @@ def test_result_manager_apply_locked_honors_preexisting_failures(tmp_path, monke
     }))
     pre = {"project_path": str(proj), "worktree_path": str(wt), "base_commit": "HEAD",
            "manifest": [{"path": "src/a.py", "source": str(wt / "src" / "a.py"),
-                         "sha256": __import__("hashlib").sha256(b"x = 2\n").hexdigest(), "deletion": False}]}
+                         "sha256": __import__("hashlib").sha256((wt / "src" / "a.py").read_bytes()).hexdigest(), "deletion": False}]}
     res = rm._apply_locked(rid, pre, "req-pre", "HUMAN", None)
     assert res["status"] == "applied" and (proj / "src" / "a.py").read_text(encoding="utf-8") == "x = 2\n"
 
