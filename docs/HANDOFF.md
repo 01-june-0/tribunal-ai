@@ -6,7 +6,7 @@
 
 - **저장소:** `main` 브랜치가 원격 `origin`(`01-june-0/tribunal-ai`, 공개)과 같습니다. 최신 커밋은 12-03의 「git으로 내보내기」입니다.
 - **원본(upstream):** AI DEV DIRECTOR에서 갈라져 나왔습니다. 원본 저장소에는 절대 push하지 않습니다.
-- **버전:** `3.2.0`. 첫 릴리스 `v3.2.0`을 12-06에 공개했습니다(사용자 요청).
+- **버전:** `3.2.2` (`v3.2.2` 공개, 12-07). 첫 릴리스 `v3.2.0`은 12-06에 공개했습니다.
 - **테스트:** 이 맥에서 1212개 통과, 3개 건너뜀(12-07). GitHub Actions의 `tests`(macOS · Windows · Linux, 설치 시험 포함)와 `bundles`(세 운영체제 설치 파일)도 모두 통과했습니다.
 - **Windows 실제 확인 (2026-12-01, 사용자):** 다음 세 가지를 실제 Windows에서 확인했습니다.
   - 「실행해 보기」를 두 번 연달아 누르면 앞서 연 창이 닫히고 같은 포트로 다시 뜹니다.
@@ -101,6 +101,8 @@ gh run list -R 01-june-0/tribunal-ai --commit <커밋>
 - **커밋과 push**
   - 커밋과 push는 사용자가 「올려줘」라고 할 때만 합니다.
   - 올린 뒤에는 CI 결과를 확인합니다.
+- **릴리스**
+  - 릴리스 워크플로(`release.yml`) 빌드가 성공으로 끝나면 항상 Draft Release를 공개(`gh release edit -R 01-june-0/tribunal-ai v<버전> --draft=false --latest`)하고, `site/index.html` · `site/en/index.html`의 정적 fallback 배지·카드도 해당 버전으로 동기화해 `main`에 반영합니다.
 - **문서**
   - 변경하면 [CHANGELOG.md](CHANGELOG.md)에 항목을 더합니다.
   - [DEVELOPMENT.md](DEVELOPMENT.md)의 「현재 결과」 테스트 수도 고칩니다.
