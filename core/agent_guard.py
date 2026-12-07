@@ -128,14 +128,42 @@ def _git_subcommand(args: List[str]) -> str:
     return ""
 
 
-def _in_venv(python_or_pip: Optional[str]) -> bool:
-    """Whether a pip/python program belongs to a virtual environment (a pyvenv.cfg one or two folders up)."""
-    if os.environ.get("VIRTUAL_ENV"):
-        return True
+def _in_venv(python_or_pip: Optional[str], root: Optional[str] = None) -> bool:
+    """Whether a pip/python program belongs to a virtual environment inside the project (when root is known)."""
+    ve = os.environ.get("VIRTUAL_ENV")
+    if ve:
+        ve_path = Path(ve)
+        if (ve_path / "pyvenv.cfg").is_file():
+            try:
+                if not root or _inside(root, ve_path.resolve()):
+                    return True
+            except OSError:
+                pass
     if not python_or_pip:
         return False
     p = Path(python_or_pip)
-    return any((d / "pyvenv.cfg").is_file() for d in (p.parent, p.parent.parent))
+    for d in (p.parent, p.parent.parent):
+        if (d / "pyvenv.cfg").is_file():
+            try:
+                if not root or _inside(root, d.resolve()):
+                    return True
+            except OSError:
+                continue
+    return False
+
+
+def _is_control_plane_rel(rel: str) -> bool:
+    """Stdlib-only control-plane check matching SafetyPolicy (hook runs under `python -I`)."""
+    norm = str(rel or "").replace("\\", "/").strip()
+    while norm.startswith("./"):
+        norm = norm[2:]
+    norm = norm.lstrip("/").lower()
+    if not norm:
+        return False
+    parts = [p for p in norm.split("/") if p not in ("", ".")]
+    if any(p in {".git", ".agents", ".director_worktrees"} for p in parts):
+        return True
+    return len(parts) == 1 and parts[0] in {"gemini.md"}
 
 
 def _inside(base: str, full: Path) -> bool:
@@ -209,11 +237,34 @@ def classify(name: str, args: List[str], root: Optional[str] = None, cwd: Option
             target = _option_value(rest, "--target", "--prefix", "--root", "-t")
             if target is not None:                    # a folder of its own: fine inside the project only
                 return None if not _outside(root, cwd, target) else "system_install"
-            if not _in_venv(real):
+            if not _in_venv(real, root):
                 return "system_install"
         return None
     if tool == "git":
-        return "irreversible" if _git_subcommand(args) == "push" else None
+        i = 0
+        while i < len(args):
+            a = args[i]
+            if a in ("-C", "--git-dir", "--work-tree"):
+                if i + 1 < len(args) and _outside(root, cwd, args[i + 1]):
+                    return "irreversible"
+                i += 2
+                continue
+            for prefix in ("--git-dir=", "--work-tree="):
+                if a.startswith(prefix) and _outside(root, cwd, a[len(prefix):]):
+                    return "irreversible"
+            if a.startswith("-C") and len(a) > 2 and _outside(root, cwd, a[2:]):
+                return "irreversible"
+            i += 1
+        sub = _git_subcommand(args)
+        if sub == "push":
+            return "irreversible"
+        if sub == "remote":
+            idx = args.index("remote") if "remote" in args else -1
+            if idx >= 0:
+                sub_action = next((x.lower() for x in args[idx + 1:] if not x.startswith("-")), "")
+                if sub_action in ("add", "set-url", "remove", "rm", "rename"):
+                    return "irreversible"
+        return None
     if tool == "gh":
         if first == "auth" and ((len(words) > 1 and words[1] == "token") or "--show-token" in args or "-t" in args):
             return "money_credentials"
@@ -446,7 +497,10 @@ def claude_settings(env: Dict[str, str]) -> str:
     keep = {k: v for k, v in env.items() if k == "PATH" or k.startswith("TRIBUNAL_GUARD_")}
     command = " ".join(shlex.quote(x) if os.name != "nt" else f'"{x}"' for x in (tribunal_python(), "-I", here, "hook"))
     return json.dumps({"env": keep, "disableAllHooks": False,          # a project's own settings must not switch the check off
-                       "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": command}]}]}})
+                       "hooks": {"PreToolUse": [
+                           {"matcher": "Bash", "hooks": [{"type": "command", "command": command}]},
+                           {"matcher": "Write|Edit|MultiEdit|NotebookEdit", "hooks": [{"type": "command", "command": command}]},
+                       ]}})
 
 
 def ran_commands(lines: Iterable[str], log: Path, root: Optional[str] = None, allowed: Iterable[str] = ()) -> List[Dict[str, Any]]:
@@ -512,17 +566,34 @@ def _refuse(category: str, text: str) -> None:
 
 
 def hook() -> int:
-    """Claude Code PreToolUse hook (given with --settings): every Bash command is checked before it runs, by any path
-    (/usr/bin/sudo too). Exit 2 blocks the call and tells Claude why (stderr); 0 lets it run. Anything that goes wrong
+    """Claude Code PreToolUse hook (given with --settings): every Bash command and file-edit tool call is checked
+    before it runs. Exit 2 blocks the call and tells Claude why (stderr); 0 lets it run. Anything that goes wrong
     here blocks too: a guard that fails must not fail open (critic, 2026-11-27)."""
     try:
         event = json.load(sys.stdin)
-        line = str(((event or {}).get("tool_input") or {}).get("command") or "")
+        tool_name = str((event or {}).get("tool_name") or "")
+        tool_input = (event or {}).get("tool_input") or {}
+        root = os.environ.get("TRIBUNAL_GUARD_ROOT")
+        cwd = str((event or {}).get("cwd") or root or os.getcwd())
+        if tool_name in ("Write", "Edit", "MultiEdit", "NotebookEdit") or (
+            "command" not in tool_input and any(k in tool_input for k in ("file_path", "path", "notebook_path"))
+        ):
+            target = str(tool_input.get("file_path") or tool_input.get("path") or tool_input.get("notebook_path") or "").strip()
+            if root and target:
+                full = (Path(cwd) / os.path.expanduser(target)).resolve()
+                if not _inside(root, full):
+                    _refuse("irreversible", f"{tool_name or 'file_edit'} {target}")
+                    return 2
+                rel = str(full.relative_to(Path(root).resolve())).replace("\\", "/")
+                if _is_control_plane_rel(rel):
+                    _refuse("irreversible", f"{tool_name or 'file_edit'} {target}")
+                    return 2
+            return 0
+        line = str(tool_input.get("command") or "")
         ask = json.loads(os.environ.get("TRIBUNAL_GUARD_ASK") or "{}")
         allowed = {canon(a) for a in json.loads(os.environ.get("TRIBUNAL_GUARD_ALLOW") or "[]")}
         blocked = False
-        root = os.environ.get("TRIBUNAL_GUARD_ROOT")
-        for item in guarded_in(line, root, str((event or {}).get("cwd") or root or os.getcwd())):
+        for item in guarded_in(line, root, cwd):
             if ask.get(item["category"], True) and canon(item["command"]) not in allowed:
                 _refuse(item["category"], item["command"])
                 blocked = True

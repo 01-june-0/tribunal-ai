@@ -110,8 +110,8 @@ def _now() -> str:
 
 def _run(argv: List[str], timeout: float, cwd: Optional[str] = None) -> subprocess.CompletedProcess:
     from core.env_utils import get_sanitized_env
-    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, env=get_sanitized_env(), cwd=cwd,
-                          stdin=subprocess.DEVNULL)
+    return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          timeout=timeout, env=get_sanitized_env(), cwd=cwd, stdin=subprocess.DEVNULL)
 
 
 def _json_tail(text: str) -> Any:
@@ -257,7 +257,7 @@ def _codex_rpc(requests: Dict[int, Any], timeout: float = 20.0) -> Dict[int, Any
     if not exe:
         return {}
     process = subprocess.Popen([exe, "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                               text=True, env=get_sanitized_env())
+                               text=True, encoding="utf-8", errors="replace", env=get_sanitized_env())
     results: Dict[int, Any] = {}
     done = threading.Event()
 

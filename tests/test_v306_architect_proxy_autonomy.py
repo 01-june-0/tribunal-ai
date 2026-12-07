@@ -488,7 +488,7 @@ def test_mission_builds_milestones_on_each_other_until_done(tmp_path, monkeypatc
              {"status": "DONE", "summary": "double and quad work", "reason": "goal met", "order": None}]
     runner = MissionRunner(mission_factory(monkeypatch, plans, builds), MissionStore(tmp_path / "missions"),
                            notify=lambda text, run_id=None, role="SYSTEM": messages.append((role, text)))
-    m = runner.create(str(tmp_path / "proj"), "double then quad", OrderSchema(**ORDER), config={"autonomy": {"max_steps": 4}})
+    m = runner.create(str(tmp_path / "proj"), "double then quad", OrderSchema(**ORDER), config={"autonomy": {"max_steps": 4, "auto_apply": "on_pass"}})
     done = runner.run(m["mission_id"])
     assert done["status"] == "DONE" and len(done["steps"]) == 2
     assert [s["result"]["final_state"] for s in done["steps"]] == ["PASS", "PASS"]
@@ -496,7 +496,7 @@ def test_mission_builds_milestones_on_each_other_until_done(tmp_path, monkeypatc
     assert not step2.exists()                      # applied below, so the working copies are cleared (was: left behind)
     assert done["base_worktree"] == str(step2) or Path(done["base_worktree"]) == step2
     assert any(role == "ARCHITECT" and "작업 완료" in text for role, text in messages)
-    # v3.2: the finished deliverable is applied to the project (autonomy.auto_apply defaults to on_pass)
+    # safe default in config.yaml is "off"; when auto_apply="on_pass" is set explicitly, the deliverable is applied
     assert (tmp_path / "proj" / "feature.py").exists() and (tmp_path / "proj" / "feature2.py").exists()
     assert done["applied"]["status"] == "applied" and "적용했습니다" in messages[-1][1]
 
@@ -808,7 +808,7 @@ def test_architect_can_continue_from_a_failed_but_useful_attempt(tmp_path, monke
         return orch
     monkeypatch.setattr(MockArchitect, "plan_next", lambda self, goal, history, ctx, cwd=None: plans.pop(0))
     runner = MissionRunner(factory, MissionStore(tmp_path / "missions"))
-    m = runner.create(str(tmp_path / "proj"), "g", OrderSchema(**ORDER), config={})
+    m = runner.create(str(tmp_path / "proj"), "g", OrderSchema(**ORDER), config={"autonomy": {"auto_apply": "on_pass"}})
     done = runner.run(m["mission_id"])
     assert done["status"] == "DONE"
     assert [s["result"]["final_state"] for s in done["steps"]] == ["FAIL", "PASS"]
@@ -1387,6 +1387,7 @@ def test_a_role_that_moves_is_recorded_for_the_screens(monkeypatch):
     seen = []
     monkeypatch.setattr(orch.pm, "record_roles", lambda *a: seen.append(a))
     orch.config.setdefault("maker", {})["mode"] = "proposal"
+    orch.maker = type("M", (), {"provider": "codex"})()
     monkeypatch.setattr(autopilot, "pick_alternative", lambda pm, exclude, avoid=None: "antigravity")
     monkeypatch.setattr(orch, "_init_inspector", lambda alias: type("A", (), {"provider": "google"})())
     orch.sm.create_run("RUN-ROLE", "/nowhere", "g")

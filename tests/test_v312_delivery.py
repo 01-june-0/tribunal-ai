@@ -217,7 +217,7 @@ def test_the_console_switch_decides_new_tasks_and_config_is_the_default(tmp_path
     from core.mission import MissionRunner, MissionStore
     from schemas.order import OrderSchema
     assert apply_setting.saved() is None                                      # nothing chosen in this test's data set
-    assert apply_setting.current({}) == "on_pass" and apply_setting.current({"autonomy": {"auto_apply": False}}) == "off"
+    assert apply_setting.current({}) == "off" and apply_setting.current({"autonomy": {"auto_apply": False}}) == "off"
     runner = MissionRunner(lambda: None, MissionStore(tmp_path / "missions"))
     order = OrderSchema(goal="g", allowed_paths=["src/**"])
     before = runner.create(str(tmp_path / "p"), "g", order, config={"autonomy": {"auto_apply": "on_pass"}})

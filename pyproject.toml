@@ -9,7 +9,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tribunal-ai"
-version = "3.2.0"
+version = "3.2.1"
 description = "Runs Claude Code, Codex and Antigravity CLIs as architect, maker and inspector, and turns a goal into tested, independently reviewed code"
 readme = "README.md"
 license = "MIT"

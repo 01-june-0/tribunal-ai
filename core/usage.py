@@ -72,6 +72,33 @@ def reported_tokens(provider: str, stdout: str, stderr: str) -> Optional[Dict[st
             outs = [int(x) for x in re.findall(r'"candidatesTokenCount"\s*:\s*(\d+)', stdout or "")]
             if ins or outs:
                 return {"in": max(ins or [0]), "out": sum(outs)}
+            ag_in = ag_out = 0
+            def _take_ag_usage(u: Any) -> None:
+                nonlocal ag_in, ag_out
+                if isinstance(u, dict):
+                    ag_in = max(ag_in, sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_read_tokens", "cache_creation_tokens")))
+                    ag_out = max(ag_out, int(u.get("output_tokens") or 0))
+            for raw_line in (stdout or "").splitlines():
+                raw_line = raw_line.strip()
+                if not raw_line.startswith("{"):
+                    continue
+                try:
+                    ev = json.loads(raw_line)
+                except ValueError:
+                    continue
+                if isinstance(ev, dict):
+                    _take_ag_usage(ev.get("result", {}).get("usage") if isinstance(ev.get("result"), dict) else None)
+                    _take_ag_usage(ev.get("usage"))
+            if not (ag_in or ag_out) and (stdout or "").strip().startswith("{"):
+                try:
+                    ev = json.loads(stdout)
+                    if isinstance(ev, dict):
+                        _take_ag_usage(ev.get("result", {}).get("usage") if isinstance(ev.get("result"), dict) else None)
+                        _take_ag_usage(ev.get("usage"))
+                except ValueError:
+                    pass
+            if ag_in or ag_out:
+                return {"in": ag_in, "out": ag_out}
     except (ValueError, TypeError, AttributeError):
         return None
     return None

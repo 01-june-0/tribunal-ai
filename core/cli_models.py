@@ -37,8 +37,9 @@ CODEX_EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 # The inspector judges a diff against an order; the operator's personal Codex plugins (skills), memories, hooks and
 # connected apps only add context and extra tool calls to that. Measured on one review-shaped prompt: 51,852 -> 7,232.
 # Personal skill folders are switched off separately (see _skills_off_arg).
-CODEX_LIGHT_FEATURES = ("plugins", "memories", "hooks", "apps", "skill_search")
-CLAUDE_LIGHT_ARGS = ("--strict-mcp-config", "--disable-slash-commands", "--tools", "Read,Grep,Glob")
+CODEX_LIGHT_FEATURES = ("plugins", "memories", "hooks", "apps")
+CLAUDE_READONLY_ARGS = ("--permission-mode", "plan", "--strict-mcp-config", "--tools", "Read,Grep,Glob")
+CLAUDE_LIGHT_ARGS = (*CLAUDE_READONLY_ARGS, "--disable-slash-commands")
 
 
 def _section(name: str) -> dict:
@@ -152,11 +153,12 @@ def codex_exec_description(outside_git: bool = False) -> str:
 
 
 def claude_extra_args() -> List[str]:
-    """Flags added after `claude --print`: the light set (on unless claude_light is false) plus model/effort."""
+    """Flags added after `claude --print`: read-only tools/plan mode always stay enforced;
+    `--disable-slash-commands` is added unless claude_light is false, plus model/effort."""
     if os.environ.get("DIRECTOR_TESTING") == "1":
         return []
     options = _section("cli_options")
-    args = [] if _is_off(options.get("claude_light")) else list(CLAUDE_LIGHT_ARGS)
+    args = list(CLAUDE_READONLY_ARGS) if _is_off(options.get("claude_light")) else list(CLAUDE_LIGHT_ARGS)
     from core import cli_settings
     chosen = cli_settings.choice("claude")           # set in the console; wins over config.local.yaml
     model = chosen["model"] or options.get("claude_model")
@@ -178,7 +180,8 @@ def agy_extra_args() -> List[str]:
     if model and effort:
         levels = cli_settings.agy_levels(model)
         listed_as_full_id = any(m["id"] == model for m in cli_settings._AGY_MODELS["models"])
-        if listed_as_full_id or (levels is not None and effort not in levels):
+        _, embedded_level = cli_settings.split_agy_model(model)
+        if listed_as_full_id or embedded_level is not None or (levels is not None and effort not in levels):
             effort = None                           # the CLI refuses a full id with --effort, and a level the model lacks
     return [*(["--model", model] if model else []), *(["--effort", effort] if effort else [])]
 
@@ -193,7 +196,17 @@ CLAUDE_OWN_SETTINGS = ("--setting-sources", "project,local")
 def _claude_model_args() -> List[str]:
     if os.environ.get("DIRECTOR_TESTING") == "1":
         return []
-    return [a for a in claude_extra_args() if a not in CLAUDE_LIGHT_ARGS]
+    options = _section("cli_options")
+    from core import cli_settings
+    chosen = cli_settings.choice("claude")
+    args: List[str] = []
+    model = chosen["model"] or options.get("claude_model")
+    if isinstance(model, str) and _MODEL_RE.match(model.strip()):
+        args += ["--model", model.strip()]
+    effort = chosen["effort"] or _choice("claude_effort", CLAUDE_EFFORTS)
+    if effort:
+        args += ["--effort", effort]
+    return args
 
 
 def claude_agent_argv(executable: str, settings: Optional[str] = None) -> List[str]:
@@ -205,6 +218,10 @@ def claude_agent_argv(executable: str, settings: Optional[str] = None) -> List[s
 
 def codex_agent_argv(executable: str) -> List[str]:
     return [executable, "exec", *codex_model_args(), "--json", "--dangerously-bypass-approvals-and-sandbox", "-"]
+
+
+def codex_agent_description() -> str:
+    return " ".join(["codex", "exec", *codex_model_args(describe=True), "--json", "--dangerously-bypass-approvals-and-sandbox", "-", "<stdin>"])
 
 
 def agy_agent_argv(executable: str) -> List[str]:

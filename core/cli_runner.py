@@ -77,9 +77,9 @@ class ReadOnlyCliRunner:
             # without file-read tools or permission bypasses, and exposes an explicit final result event.
             message = {"event": "user", "message": {"role": "user", "content": [{"type": "text", "text": prompt}]}}
             return (
-                [executable, "--input-format", "stream-json", "--output-format", "stream-json", "--sandbox", *_agy_args()],
+                [executable, "--input-format", "stream-json", "--output-format", "stream-json", "--mode", "plan", "--sandbox", *_agy_args()],
                 json.dumps(message, ensure_ascii=False) + "\n",
-                " ".join(["agy --input-format stream-json --output-format stream-json --sandbox", *_agy_args(), "<stdin>"]),
+                " ".join(["agy --input-format stream-json --output-format stream-json --mode plan --sandbox", *_agy_args(), "<stdin>"]),
             )
         raise ValueError(f"unsupported provider: {domain}")
 
@@ -104,6 +104,13 @@ class ReadOnlyCliRunner:
         if not executable or not Path(executable).exists():
             raise ProviderCallError(
                 f"CONFIG_ERROR: official {normalized} CLI is unavailable", retryable=False, meta=meta
+            )
+        from core import cli_accounts
+        payg_method = cli_accounts.payg_auth_method(normalized, wait=False)
+        if payg_method:
+            raise ProviderCallError(
+                f"AUTH_FAILED: PAYG_API_AUTH_FORBIDDEN: {normalized} CLI is authenticated with {payg_method}; switch to a subscription account",
+                retryable=False, meta=meta,
             )
         workspace = Path(cwd).resolve()
         before = run_capture(["git", "status", "--porcelain=v1", "-uall"], cwd=workspace, timeout=20)
@@ -170,6 +177,13 @@ class ReadOnlyCliRunner:
                 raise ProviderCallError("GOOGLE_STREAM_EMPTY_RESPONSE", retryable=True, meta=meta)
         if normalized not in self._versions:
             self._versions[normalized] = probe_version(executable)
+        auth = cli_accounts.observed_auth(normalized)
+        observed = ["executable", "version", "invocation", "started_at", "ended_at", "duration_sec", "exit_code"]
+        declared = []
+        if auth["observed"]:
+            observed.extend(["authentication_mode", "api_key_used"])
+        else:
+            declared.extend(["authentication_mode", "api_key_used"])
         return {
             "output": output,
             "stderr": (result.stderr or "")[-200_000:],
@@ -183,10 +197,10 @@ class ReadOnlyCliRunner:
             "exit_code": result.exit_code,
             "token_usage": "UNKNOWN",
             "failover": False,
-            "authentication_mode": "subscription",
-            "api_key_used": False,
-            "observed_fields": ["executable", "version", "invocation", "started_at", "ended_at", "duration_sec", "exit_code"],
-            "declared_fields": ["authentication_mode", "api_key_used"],
+            "authentication_mode": auth["authentication_mode"],
+            "api_key_used": auth["api_key_used"],
+            "observed_fields": observed,
+            "declared_fields": declared,
             "stage": stage,
         }
 
@@ -248,7 +262,7 @@ class AgentCliRunner(ReadOnlyCliRunner):
         from core import cli_models
         if domain == "OPENAI":
             argv = cli_models.codex_agent_argv(executable)
-            return argv, prompt, " ".join(["codex", *argv[1:], "<stdin>"])
+            return argv, prompt, cli_models.codex_agent_description()
         if domain == "ANTHROPIC":
             from core.agent_guard import claude_settings
             argv = cli_models.claude_agent_argv(executable, claude_settings(self.step_env))

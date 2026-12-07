@@ -515,13 +515,23 @@ class MissionRunner:
 
     def _auto_apply(self, mission: Dict[str, Any]) -> None:
         """Deliver the finished work into the project when the mission's policy says so. Only PASSED milestones
-        are ever applied; a conflict with the user's own edits blocks instead of overwriting."""
+        with independent review are ever auto-applied; a conflict with the user's own edits blocks instead of overwriting."""
         policy = mission.get("auto_apply") or "off"
         rid = deliverable_run_id(mission)
         if policy == "off" or not rid or (policy == "on_done" and mission["status"] != "DONE"):
             return
         try:
             from core.result_manager import ResultManager
+            rm = ResultManager()
+            dec = rm._load(rid, "decision.json") or {}
+            ev = rm._load(rid, "final_evidence.json") or {}
+            if "REDUCED_INDEPENDENCE" in str(dec.get("rationale") or "") or ev.get("independence") == "REDUCED":
+                mission["applied"] = {"run_id": rid, "at": _now(), "status": "blocked",
+                                      "reason": "REDUCED_INDEPENDENCE: independent review required before auto-applying"}
+                self.store.save(mission)
+                self.notify(f"결과물을 자동 적용하지 않았습니다 (독립 검토 부족): 작업본에서 직접 확인 후 적용해 주세요. "
+                            f"작업본: {mission.get('base_worktree')}", run_id=rid)
+                return
             orch = self.factory()
             result = ResultManager(config=getattr(orch, "config", {}) or {}).apply_tree(
                 rid, request_id="auto-" + mission["mission_id"], applied_by="DIRECTOR_AUTO", on_conflict="block")

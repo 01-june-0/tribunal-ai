@@ -210,13 +210,14 @@ class CodexInspector:
 
         if res.exit_code != 0:
             err_text = res.stderr or res.stdout
+            clipped = err_text if len(err_text) <= 800 else err_text[:300] + "\n...\n" + err_text[-495:]
             self.logger.error(f"Codex CLI failed: {err_text}")
             return ReviewResultSchema(
                 verdict="changes_required",
-                p0=[f"Codex CLI exited with error code {res.exit_code}: {err_text[:200]}"],
+                p0=[f"Codex CLI exited with error code {res.exit_code}: {clipped}"],
                 p1=[],
                 p2=[],
-                summary=f"Codex CLI execution failed: {err_text[:200]}"
+                summary=f"Codex CLI execution failed: {clipped}"
             )
 
         if not res.stdout or not res.stdout.strip():
@@ -251,6 +252,8 @@ class CodexInspector:
         duration = self.last_execution_info.get("execution_duration_sec")
         actual_exit_code = self.last_execution_info.get("exit_code")   # None when no process ran (never a default)
 
+        from core import cli_accounts
+        auth = cli_accounts.observed_auth("OPENAI")
         return AgentProvenanceRecord(
             agent="INSPECTOR",
             provider="openai",
@@ -261,8 +264,8 @@ class CodexInspector:
             version=version,
             exit_code=actual_exit_code,
             duration_sec=duration,
-            authentication_mode="subscription",
-            api_key_used=False,
+            authentication_mode=auth["authentication_mode"],
+            api_key_used=auth["api_key_used"],
             timestamp=datetime.utcnow().isoformat()
         )
 

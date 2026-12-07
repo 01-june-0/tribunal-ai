@@ -4,7 +4,7 @@ Kept in <data>/apply_setting.json (next to the database, so a demo or test data 
 config.yaml `autonomy.auto_apply`, which stays the default until the person picks one in the console. Only new tasks
 read it: a task keeps the choice it started with (core/mission.py stores it on the task).
 
-    {"auto_apply": "on_pass"}      # on_pass | on_done | off
+    {"auto_apply": "off"}          # on_pass | on_done | off
 """
 import json
 import os
@@ -43,9 +43,9 @@ def saved() -> Optional[str]:
 
 
 def current(config: Optional[dict]) -> str:
-    """What a new task uses: the console's choice, else config.yaml's, else on_pass."""
+    """What a new task uses: the console's choice, else config.yaml's, else off."""
     from core import autopilot
-    return saved() or _norm(autopilot.setting(config, "auto_apply", "on_pass")) or "on_pass"
+    return saved() or _norm(autopilot.setting(config, "auto_apply", "off")) or "off"
 
 
 def save(choice: str) -> str:

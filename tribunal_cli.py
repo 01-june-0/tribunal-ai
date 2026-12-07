@@ -330,10 +330,20 @@ def serve():
 
 def _version(exe: str) -> str:
     try:
-        out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL)
+        from core.env_utils import get_sanitized_env
+        out = subprocess.run([exe, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                             timeout=15, stdin=subprocess.DEVNULL, env=get_sanitized_env())
         return (out.stdout or out.stderr).strip().splitlines()[0][:80] if out.returncode == 0 else "응답 없음 / no answer"
     except (OSError, subprocess.TimeoutExpired, IndexError):
         return "응답 없음 / no answer"
+
+
+def _find_cli(name: str) -> Optional[str]:
+    exe = shutil.which(name)
+    if exe or os.environ.get("DIRECTOR_TESTING") == "1":
+        return exe
+    from core.env_utils import resolve_cli
+    return resolve_cli(name)
 
 
 @cli.command()
@@ -345,9 +355,21 @@ def doctor(as_json):
     git = shutil.which("git")
     report["git"] = _version(git) if git else None
     for name in ("claude", "codex", "agy"):
-        exe = shutil.which(name)
+        exe = _find_cli(name)
         report["clis"][name] = _version(exe) if exe else None
-    ready = sum(1 for v in report["clis"].values() if v)
+    cli_map = {"claude": "claude", "codex": "openai", "agy": "antigravity"}
+    payg_clis = set()
+    if os.environ.get("DIRECTOR_TESTING") != "1":
+        from core import cli_accounts
+        accounts = {}
+        for name, account_cli in cli_map.items():
+            if report["clis"][name]:
+                pub = cli_accounts.public(account_cli, cli_accounts.account(account_cli, wait=True))
+                accounts[account_cli] = pub
+                if pub.get("payg_warning"):
+                    payg_clis.add(name)
+        report["accounts"] = accounts
+    ready = sum(1 for n, v in report["clis"].items() if v and n not in payg_clis)
     report["ready"] = bool(report["git"]) and ready >= 2
     from core import updates
     report["version"] = updates.check()
@@ -363,7 +385,8 @@ def doctor(as_json):
     click.echo(f"  콘솔 / console      : {report['console'] or '꺼져 있음 / not running'}")
     click.echo(f"  {ok if report['git'] else no} git        {report['git'] or '없음 — git을 설치하세요 / install git'}")
     for name, version in report["clis"].items():
-        click.echo(f"  {ok if version else no} {name:<10} {version or '없음 / not installed'}")
+        warn = " [API 키 로그인 차단됨 / switch to subscription]" if name in payg_clis else ""
+        click.echo(f"  {ok if (version and name not in payg_clis) else no} {name:<10} {(version or '없음 / not installed')}{warn}")
     click.echo("준비됨: git과 AI CLI 둘 이상이 있습니다." if report["ready"] else
                "아직 준비되지 않음: git과 AI CLI가 둘 이상 있어야 작업을 시킬 수 있습니다.")
 

@@ -8,17 +8,34 @@ FORBIDDEN_API_KEYS = [
     "ANTHROPIC_API_KEY",
     "GEMINI_API_KEY",
     "GOOGLE_API_KEY",
-    "AZURE_OPENAI_API_KEY"
+    "AZURE_OPENAI_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_CUSTOM_HEADERS",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+    "OPENAI_BASE_URL",
+    "OPENAI_ORG_ID",
+    "OPENAI_ORGANIZATION",
+    "CODEX_API_KEY",
+    "CODEX_ACCESS_TOKEN",
+    "GOOGLE_GENAI_USE_VERTEXAI",
+    "GOOGLE_APPLICATION_CREDENTIALS",
 ]
+_FORBIDDEN_UPPER = frozenset(k.upper() for k in FORBIDDEN_API_KEYS)
+
 
 def get_sanitized_env() -> Dict[str, str]:
     """
-    Builds a sanitized environment dictionary with all pay-per-use API keys stripped.
-    Ensures that official CLI tools operate strictly using user subscription login sessions.
+    Builds a sanitized environment dictionary with all pay-per-use API keys and non-subscription
+    endpoint overrides stripped. Ensures official CLI tools operate strictly using user subscription logins.
     """
     env = os.environ.copy()
-    for k in FORBIDDEN_API_KEYS:
-        env.pop(k, None)
+    for k in list(env.keys()):
+        ku = k.upper()
+        if ku in _FORBIDDEN_UPPER or ku.endswith("_API_KEY"):
+            env.pop(k, None)
     return env
 
 KNOWN_CLI_NAMES = ("claude", "codex", "agy")

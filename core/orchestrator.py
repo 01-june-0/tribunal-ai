@@ -315,9 +315,17 @@ class Orchestrator:
     def _autonomous_role_assignment(self, req_architect: str, req_maker: str, req_inspector: str,
                                     run_id: str, logger: logging.Logger) -> Dict[str, Any]:
         """Keeps the requested roles where their CLI is usable; replaces an unusable one with another usable
-        provider (preferring one not already holding a role). Never silent: every swap is audited."""
+        provider (preferring one not already holding a role). Refuses collapsing independent roles onto a single
+        AI when >=2 providers are needed, and never silent: every swap is audited."""
         usable = set(self.pm.usable_domains())
         roles = {"architect": req_architect, "maker": req_maker, "inspector": req_inspector}
+        real_req = {self._domain_of(p) for p in roles.values() if self._domain_of(p) not in ("MOCK", "UNKNOWN")}
+        manual_same_mi = bool(self.config.get("manual_roles")) and self._domain_of(req_maker) == self._domain_of(req_inspector)
+        if len(real_req) >= 2 and len(usable) < 2:
+            return {"mode": FailoverMode.STOP, "down_providers": sorted(set(autopilot.DOMAIN_PREFERENCE) - usable),
+                    "architect_provider": req_architect, "maker_provider": req_maker, "inspector_provider": req_inspector,
+                    "can_proceed": False,
+                    "reason": f"At least 2 usable providers are required for independent review (usable: {sorted(usable)})"}
         notes = []
         for role in ("architect", "inspector", "maker"):
             dom = self._domain_of(roles[role])
@@ -325,6 +333,30 @@ class Orchestrator:
                 continue
             if role == "maker" and self.config.get("maker", {}).get("mode") not in ("proposal", "agent"):
                 alt = None
+            elif role == "inspector":
+                maker_dom = self._domain_of(roles["maker"])
+                excl = {dom}
+                if not manual_same_mi and maker_dom in usable:
+                    excl.add(maker_dom)
+                alt = autopilot.pick_alternative(self.pm, exclude=excl, avoid={self._domain_of(roles["architect"])})
+            elif role == "maker":
+                insp_dom = self._domain_of(roles["inspector"])
+                arch_dom = self._domain_of(roles["architect"])
+                excl = {dom}
+                if not manual_same_mi and insp_dom in usable:
+                    excl.add(insp_dom)
+                alt = autopilot.pick_alternative(self.pm, exclude=excl, avoid={arch_dom})
+                if alt is None and not manual_same_mi and insp_dom in usable and len(usable) >= 2:
+                    alt = autopilot.pick_alternative(self.pm, exclude={dom}, avoid={arch_dom})
+                    if alt is not None:
+                        new_maker_dom = self._domain_of(alt)
+                        if new_maker_dom == insp_dom:
+                            insp_alt = autopilot.pick_alternative(self.pm, exclude={new_maker_dom}, avoid={arch_dom})
+                            if insp_alt is None or self._domain_of(insp_alt) == new_maker_dom:
+                                alt = None
+                            else:
+                                notes.append(f"INSPECTOR: {insp_dom} -> {self._domain_of(insp_alt)} (avoid MAKER self-review)")
+                                roles["inspector"] = insp_alt
             else:
                 others = {self._domain_of(roles[r]) for r in roles if r != role}
                 alt = autopilot.pick_alternative(self.pm, exclude={dom}, avoid=others)
@@ -335,6 +367,13 @@ class Orchestrator:
                         "reason": f"No usable provider for {role.upper()} ({dom} unavailable; usable: {sorted(usable)})"}
             notes.append(f"{role.upper()}: {dom} -> {self._domain_of(alt)}")
             roles[role] = alt
+        maker_dom = self._domain_of(roles["maker"])
+        insp_dom = self._domain_of(roles["inspector"])
+        if maker_dom == insp_dom and maker_dom not in ("MOCK", "UNKNOWN") and not manual_same_mi:
+            return {"mode": FailoverMode.STOP, "down_providers": sorted(set(autopilot.DOMAIN_PREFERENCE) - usable),
+                    "architect_provider": req_architect, "maker_provider": req_maker, "inspector_provider": req_inspector,
+                    "can_proceed": False,
+                    "reason": f"INSPECTOR ({insp_dom}) must stay independent from MAKER ({maker_dom})"}
         if notes:
             msg = "ARCHITECT proxy role failover (visible, not silent): " + "; ".join(notes)
             logger.warning(msg)
@@ -351,29 +390,71 @@ class Orchestrator:
 
     OUT = (ProviderStatus.QUOTA_EXHAUSTED, ProviderStatus.AUTH_FAILED, ProviderStatus.UNAVAILABLE, ProviderStatus.TIMEOUT)
 
+    def _enforce_subscription_auth(self, domains: Optional[Any] = None) -> Dict[str, str]:
+        """Mark providers authenticated via pay-per-use API keys ('api_key'/'api_console') as AUTH_FAILED so
+        roles fail over to subscription-authenticated AIs or stop with HUMAN_REQUIRED."""
+        from core import cli_accounts
+        blocked: Dict[str, str] = {}
+        pm = getattr(self, "pm", None)
+        targets = tuple(domains) if domains is not None else tuple(autopilot.DOMAIN_PREFERENCE)
+        for dom in targets:
+            norm = str(dom or "").upper()
+            if norm in ("", "MOCK", "UNKNOWN"):
+                continue
+            method = cli_accounts.payg_auth_method(norm, wait=True)
+            if method:
+                blocked[norm] = method
+                if pm is not None:
+                    try:
+                        pm.set_status(
+                            norm, ProviderStatus.AUTH_FAILED,
+                            f"PAYG_API_AUTH_FORBIDDEN: {norm} CLI is signed in with {method}; switch to a subscription account",
+                        )
+                    except Exception:
+                        pass
+        return blocked
+
     def architect_chat(self, message: str, context: Dict[str, Any], history: list, health: bool = True):
         """The first ARCHITECT call of a request (console chat, the bridge, `director mission`), before any run exists.
         Under the ARCHITECT proxy it gets the same failover as a run: an ARCHITECT whose provider is known to be out
-        (quota, login, missing, timed out - not a RECOVERING one, whose single trial call the caller may own) is
-        replaced before the call, and a call that fails for a provider reason is recorded and tried again on another
-        usable provider. Without the proxy the chosen ARCHITECT is kept and its error is raised, as before.
+        (quota, login, missing, missing subscription / PAYG auth, timed out - not a RECOVERING one, whose single
+        trial call the caller may own) is replaced before the call, and a call that fails for a provider reason is
+        recorded and tried again on another usable provider. Without the proxy the chosen ARCHITECT is kept and its
+        error is raised, as before.
         Returns (response, notes); every note names one visible swap ("ANTHROPIC -> OPENAI (why)")."""
         notes = []
         proxy = autopilot.enabled(self.config)
-        if health:
+        pm = getattr(self, "pm", None)
+        if health and pm is not None:
             try:
-                self.pm.check_health()
+                pm.check_health()
             except Exception:
                 pass
         dom = self._get_agent_domain(self.architect)
+        try:
+            payg_blocked = self._enforce_subscription_auth(
+                (dom, *autopilot.DOMAIN_PREFERENCE) if dom not in ("MOCK", "UNKNOWN") else None
+            )
+        except Exception:
+            payg_blocked = {}
         tried = {dom}
-        if proxy and dom not in ("MOCK", "UNKNOWN") and self.pm.get_status(dom) in self.OUT:
-            alt = autopilot.pick_alternative(self.pm, exclude=tried)
-            if alt is not None:
-                self.architect = self._init_architect(alt)
-                self.current_architect_name = self._domain_of(alt)
-                tried.add(self._domain_of(alt))
-                notes.append(f"{dom} -> {self._domain_of(alt)} ({self.pm.get_status(dom).value})")
+        status_out = pm is not None and pm.get_status(dom) in self.OUT
+        if dom not in ("MOCK", "UNKNOWN") and (status_out or dom in payg_blocked):
+            if proxy and pm is not None and status_out:
+                alt = autopilot.pick_alternative(pm, exclude=tried)
+                if alt is not None:
+                    self.architect = self._init_architect(alt)
+                    self.current_architect_name = self._domain_of(alt)
+                    tried.add(self._domain_of(alt))
+                    notes.append(f"{dom} -> {self._domain_of(alt)} ({pm.get_status(dom).value})")
+                elif dom in payg_blocked:
+                    raise RuntimeError(
+                        f"AUTH_FAILED: PAYG_API_AUTH_FORBIDDEN: {dom} CLI is authenticated with {payg_blocked[dom]}; switch to a subscription account"
+                    )
+            elif dom in payg_blocked:
+                raise RuntimeError(
+                    f"AUTH_FAILED: PAYG_API_AUTH_FORBIDDEN: {dom} CLI is authenticated with {payg_blocked[dom]}; switch to a subscription account"
+                )
         while True:
             try:
                 resp = self.architect.chat(message, context, history)
@@ -402,22 +483,49 @@ class Orchestrator:
                 notes.append(f"{dom} -> {self._domain_of(alt)} ({cat.value}: {str(exc)[:120]})")
 
     def _swap_agent(self, role: str, run_id: str, logger: logging.Logger, tried: set, stage: str, why: str) -> bool:
-        """Replace ARCHITECT/MAKER/INSPECTOR with another usable provider. Returns False when none is left."""
+        """Replace ARCHITECT/MAKER/INSPECTOR with another usable provider. Returns False when none is left
+        or when swapping would collapse MAKER and INSPECTOR onto the same AI."""
         others = {self._get_agent_domain(a) for r, a in (("architect", self.architect), ("maker", self.maker),
                                                            ("inspector", self.inspector)) if r != role}
         if role == "maker" and self.config.get("maker", {}).get("mode") not in ("proposal", "agent"):
             return False
-        alt = autopilot.pick_alternative(self.pm, exclude=set(tried), avoid=others)
+        manual_same_mi = bool(self.config.get("manual_roles")) and (
+            self._domain_of(self.config.get("maker", {}).get("provider", ""))
+            == self._domain_of(self.config.get("inspector", {}).get("provider", ""))
+        )
+        exclude = set(tried)
+        maker_dom = self._get_agent_domain(self.maker)
+        if role == "inspector" and not manual_same_mi and maker_dom not in ("MOCK", "UNKNOWN"):
+            exclude.add(maker_dom)
+        alt = autopilot.pick_alternative(self.pm, exclude=exclude, avoid=others)
         if alt is None:
             return False
+        new_dom = self._domain_of(alt)
+        if role == "inspector" and not manual_same_mi and maker_dom not in ("MOCK", "UNKNOWN") and new_dom == maker_dom:
+            return False
+        insp_alt = None
+        if role == "maker":
+            insp_dom = self._get_agent_domain(self.inspector)
+            if not manual_same_mi and new_dom not in ("MOCK", "UNKNOWN") and new_dom == insp_dom:
+                insp_alt = autopilot.pick_alternative(self.pm, exclude={new_dom}, avoid={self._get_agent_domain(self.architect)})
+                if insp_alt is None or self._domain_of(insp_alt) == new_dom:
+                    return False
         old = self._get_agent_domain(getattr(self, role))
         setattr(self, role, {"architect": self._init_architect, "maker": self._init_maker, "inspector": self._init_inspector}[role](alt))
         if role == "architect":
-            self.current_architect_name = self._domain_of(alt)
+            self.current_architect_name = new_dom
         if role == "inspector":
-            self.current_inspector_name = self._domain_of(alt)
-        tried.add(self._domain_of(alt))
-        msg = f"{stage}: {role.upper()} {old} -> {self._domain_of(alt)} ({why[:200]})"
+            self.current_inspector_name = new_dom
+        if insp_alt is not None:
+            insp_old = self._get_agent_domain(self.inspector)
+            insp_new = self._domain_of(insp_alt)
+            self.inspector = self._init_inspector(insp_alt)
+            self.current_inspector_name = insp_new
+            insp_msg = f"{stage}: INSPECTOR {insp_old} -> {insp_new} (cascaded to stay independent from MAKER {new_dom})"
+            logger.warning(f"[FAILOVER] {insp_msg}")
+            self.sm.log_audit(run_id, "ORCHESTRATOR", "FAILOVER_INSPECTOR", insp_msg)
+        tried.add(new_dom)
+        msg = f"{stage}: {role.upper()} {old} -> {new_dom} ({why[:200]})"
         logger.warning(f"[FAILOVER] {msg}")
         self.sm.log_audit(run_id, "ORCHESTRATOR", f"FAILOVER_{role.upper()}", msg)
         self._record_roles()
@@ -1400,7 +1508,8 @@ class Orchestrator:
                     exit_code = info.get("exit_code")
                     unparseable = any("unparseable_review" in s.lower() for s in (review.p0 + [review.summary]))
                     timed_out = any("TIMEOUT:" in p for p in review.p0)
-                    if unparseable or timed_out or exit_code not in (0, None):
+                    config_err = any("CONFIG_ERROR:" in p for p in review.p0) or "CONFIG_ERROR:" in (review.summary or "")
+                    if unparseable or timed_out or config_err or exit_code not in (0, None):
                         err = (info.get("stderr") or review.summary or "inspector failure")[:800]
                     else:
                         self._record_provider_success(self.inspector)
@@ -1515,29 +1624,50 @@ class Orchestrator:
             decision.rationale = f"Overridden by Orchestrator: Inspector reported existing behavior loss or P1 concerns: {review_result.summary}"
             return blocked_state
         architect_prov = getattr(self.architect, "provider", "").lower()
+        maker_prov = getattr(self.maker, "provider", "").lower()
         rev_prov = getattr(self.inspector, "provider", "").lower()
         architect_family = getattr(self.architect, "agent_family", architect_prov).lower()
         rev_family = getattr(self.inspector, "agent_family", rev_prov).lower()
+        arch_dom = self._get_agent_domain(self.architect)
+        maker_dom = self._get_agent_domain(self.maker)
+        rev_dom = self._get_agent_domain(self.inspector)
+
+        same_maker_inspector = (
+            (rev_dom not in ("MOCK", "UNKNOWN") and maker_dom == rev_dom)
+            or (
+                maker_prov not in ("", "mock", "unknown")
+                and rev_prov not in ("", "mock", "unknown")
+                and maker_prov == rev_prov
+            )
+        )
+        if same_maker_inspector:
+            label = rev_dom.lower() if rev_dom not in ("MOCK", "UNKNOWN") else rev_prov
+            logger.warning(f"Same-Provider Independence Guard: MAKER ({maker_dom}) and INSPECTOR ({rev_dom}) share the same provider ({label}). Demoting PASS to HUMAN_REQUIRED.")
+            decision.decision = "HUMAN_REQUIRED"
+            decision.rationale = (
+                f"Same-Provider Independence Guard: MAKER and INSPECTOR both used {label}. "
+                "Self-review cannot auto-PASS without human review."
+            )
+            return State.HUMAN_REQUIRED
+
+        same_arch_dom = rev_dom not in ("MOCK", "UNKNOWN") and arch_dom == rev_dom
         is_both_claude = (architect_prov in ("claude", "anthropic") and rev_prov in ("claude", "anthropic"))
-        is_same_family = (architect_family == rev_family and architect_family not in ("mock", "unknown", "openai"))
-        if self.config.get("manual_roles"):
-            # Roles set in the console may repeat an AI. The review is independent only when INSPECTOR is a different
-            # AI from both ARCHITECT and MAKER (core.role_settings.independence says the same thing to the console).
-            rev_dom = self._get_agent_domain(self.inspector)
-            shared = [name for name, agent in (("ARCHITECT", self.architect), ("MAKER", self.maker))
-                      if rev_dom not in ("MOCK", "UNKNOWN") and self._get_agent_domain(agent) == rev_dom]
-            if shared:
-                is_same_family = True
-                architect_family = f"{rev_dom.lower()}; INSPECTOR is the same AI as {' and '.join(shared)}"
-        if (is_both_claude or is_same_family) and self._proxy():
-            logger.warning(f"Reduced independence: ARCHITECT ({architect_prov}) and INSPECTOR ({rev_prov}) share a provider after failover; "
-                           "PASS kept on the user's delegated policy (tests + review green), recorded in the rationale.")
-            decision.rationale = (decision.rationale or "") + f" [REDUCED_INDEPENDENCE: ARCHITECT and INSPECTOR both {architect_family} after provider failover]"
-            return State.PASS
+        is_same_family = same_arch_dom or (
+            architect_prov != "mock"
+            and rev_prov != "mock"
+            and architect_family == rev_family
+            and architect_family not in ("mock", "unknown")
+        )
         if is_both_claude or is_same_family:
+            shared_label = rev_dom.lower() if same_arch_dom else architect_family
+            if self._proxy():
+                logger.warning(f"Reduced independence: ARCHITECT ({architect_prov}) and INSPECTOR ({rev_prov}) share a provider ({shared_label}); "
+                               "PASS kept on the user's delegated policy (tests + review green), recorded in the rationale.")
+                decision.rationale = (decision.rationale or "") + f" [REDUCED_INDEPENDENCE: ARCHITECT and INSPECTOR both {shared_label}]"
+                return State.PASS
             logger.warning(f"Same-Provider Independence Guard: ARCHITECT ({architect_prov}) and INSPECTOR ({rev_prov}) share the same provider/family. Demoting PASS to HUMAN_REQUIRED.")
             decision.decision = "HUMAN_REQUIRED"
-            decision.rationale = f"Same-Provider Independence Guard: ARCHITECT and INSPECTOR share same runtime/agent family ({architect_family}). Automated PASS forbidden without human review."
+            decision.rationale = f"Same-Provider Independence Guard: ARCHITECT and INSPECTOR share same runtime/agent family ({shared_label}). Automated PASS forbidden without human review."
             return State.HUMAN_REQUIRED
         return State.PASS
 
@@ -1709,6 +1839,8 @@ class Orchestrator:
         evidence = self.final_evidence(run_id, order, worktree_path)
         evidence["architect_decision"] = decision.decision
         evidence["inspector_verdict"] = getattr(review_result, "verdict", None)
+        evidence["inspector_gate"] = "PASS" if final_state == State.PASS else "FAIL"
+        evidence["independence"] = "REDUCED" if "REDUCED_INDEPENDENCE" in (decision.rationale or "") else "FULL"
         self._save_json(run_id, "final_evidence.json", evidence)
         if final_state == State.PASS:
             reasons = list(evidence["reasons"])
@@ -1780,6 +1912,7 @@ class Orchestrator:
 
         if not is_mock_run:
             self.pm.check_health()
+            self._enforce_subscription_auth()
             # RECOVERING providers are planning candidates only; a trial is claimed at the moment of actual use
             cands = self.pm.mark_trial_candidates()
             if cands:
@@ -1791,6 +1924,7 @@ class Orchestrator:
                 if not assigned['can_proceed']:
                     # Refresh stale probe failures once while preserving independent role assignments.
                     self.pm.check_health(force=True)
+                    self._enforce_subscription_auth()
                     self.pm.mark_trial_candidates()
                     assigned = self.pm.resolve_roles(req_architect, req_maker, req_inspector, strict=True)
             else:
@@ -2202,6 +2336,7 @@ class Orchestrator:
         if not self._is_mock_run():
             try:
                 self.pm.check_health()
+                self._enforce_subscription_auth()
                 self.pm.mark_trial_candidates()
             except Exception as e:
                 logger.warning(f"health check during resume failed: {e}")
@@ -2224,13 +2359,22 @@ class Orchestrator:
                     provenance_records.append(self.architect.get_provenance(exit_code=0).model_dump())
             except Exception as e:
                 err_str = str(e)
+                is_timeout = ("timeout" in err_str.lower() or isinstance(e, TimeoutError))
+                architect_domain = self._get_agent_domain(self.architect)
                 if hasattr(self.architect, "get_provenance"):
                     provenance_records.append(self.architect.get_provenance(exit_code=1).model_dump())
-                stop_summary = self._handle_provider_failure(self._get_agent_domain(self.architect), err_str, run_id, "PLANNING", logger, provenance_records)
-                if stop_summary:
-                    return stop_summary
-                state = State.TIMEOUT if ("timeout" in err_str.lower() or isinstance(e, TimeoutError)) else State.FAIL
-                return self._stop(run_id, state, f"Planning {'timeout' if state == State.TIMEOUT else 'error'}: {err_str}", logger, provenance_records)
+                if self._proxy() and architect_domain in autopilot.ALIAS_BY_DOMAIN:
+                    order, stop_summary = self._plan_with_backups(run["goal"], project_context, run_id, logger, provenance_records,
+                                                                  architect_domain, err_str, is_timeout)
+                    if stop_summary:
+                        return stop_summary
+                else:
+                    stop_summary = self._handle_provider_failure(architect_domain, err_str, run_id, "PLANNING", logger, provenance_records)
+                    if stop_summary:
+                        return stop_summary
+                if order is None:
+                    state = State.TIMEOUT if is_timeout else State.FAIL
+                    return self._stop(run_id, state, f"Planning {'timeout' if state == State.TIMEOUT else 'error'}: {err_str}", logger, provenance_records)
             stop = self.prepare_order_for_execution(run_id, order, logger, provenance_records)
             if stop:
                 return stop

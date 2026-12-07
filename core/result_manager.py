@@ -381,6 +381,28 @@ class ResultManager:
             return {"status": "refused", "reason": f"file manager unavailable: {exc}"}
         return {"status": "ok", "path": path}
 
+    def _evidence_ok(self, run_id: str, ev: Dict[str, Any]) -> bool:
+        """Matches Orchestrator.final_evidence + apply_final_pass_gate semantics: allows PREEXISTING_FAILURES
+        baselines and P2-only proxy PASSes alongside clean pass reviews."""
+        if not ev or ev.get("reasons"):
+            return False
+        if (
+            ev.get("canonical_containment") != "PASS"
+            or ev.get("verification") != "PASS"
+            or ev.get("baseline") not in ("PASS", "PREEXISTING_FAILURES")
+            or ev.get("regression") != "PASS"
+        ):
+            return False
+        if ev.get("inspector_verdict") == "pass" or ev.get("inspector_gate") == "PASS":
+            return True
+        dec = self._load(run_id, "decision.json") or {}
+        rev = self._load(run_id, "review.json") or {}
+        if dec.get("decision") == "PASS" and not rev.get("p0") and not rev.get("p1") and rev.get("p2"):
+            from core.orchestrator import Orchestrator
+            if not any(Orchestrator._reports_removal(s) for s in (rev.get("p2") or [])):
+                return True
+        return False
+
     # ------------------------------------------------------------------ preconditions + manifest
     def preconditions(self, run_id: str) -> Dict[str, Any]:
         blocks: List[str] = []
@@ -394,7 +416,7 @@ class ResultManager:
         if st in (RESULT_APPLIED, RESULT_DISCARDED):
             blocks.append(f"Result already {st}")
         ev = self._load(run_id, "final_evidence.json") or {}
-        if not ev or ev.get("reasons") or ev.get("canonical_containment") != "PASS" or ev.get("verification") != "PASS" or ev.get("baseline") != "PASS" or ev.get("regression") != "PASS" or ev.get("inspector_verdict") != "pass":
+        if not self._evidence_ok(run_id, ev):
             blocks.append("final_evidence is missing or not fully PASS")
         if not wt or not Path(wt).exists():
             blocks.append("Worktree missing")
@@ -584,7 +606,13 @@ class ResultManager:
         self._save(run_id, "apply_verification.json", verification)
         expected = int((post.get("test_counts") or {}).get("passed", 0) or 0)
         got = int((verification.get("test_counts") or {}).get("passed", 0) or 0)
-        if not verification.get("passed") or (expected > 0 and got < expected):
+        ev = self._load(run_id, "final_evidence.json") or {}
+        base = self._load(run_id, "baseline_verification.json") if ev.get("baseline") == "PREEXISTING_FAILURES" else None
+        ver_ok = bool(verification.get("passed"))
+        if not ver_ok and isinstance(base, dict):
+            from core import autopilot
+            ver_ok = autopilot.only_preexisting_failures(base, verification)
+        if not ver_ok or (expected > 0 and got < expected):
             return rollback(f"APPLY_VERIFY_FAILED: passed={verification.get('passed')} tests={got} expected>={expected}: {verification.get('summary')}", RESULT_VERIFY_FAILED)
         for m in manifest:
             if not m.get("deletion") and _sha(proj_root / m["path"]) != m["sha256"]:
@@ -790,7 +818,7 @@ class ResultManager:
         if st in (RESULT_APPLIED, RESULT_DISCARDED):
             blocks.append(f"Result already {st}")
         ev = self._load(run_id, "final_evidence.json") or {}
-        if not ev or ev.get("reasons") or ev.get("canonical_containment") != "PASS" or ev.get("verification") != "PASS" or ev.get("baseline") != "PASS" or ev.get("regression") != "PASS" or ev.get("inspector_verdict") != "pass":
+        if not self._evidence_ok(run_id, ev):
             blocks.append("final_evidence is missing or not fully PASS")
         if not wt or not Path(wt).exists():
             blocks.append("Worktree missing")

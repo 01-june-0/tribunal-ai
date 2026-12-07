@@ -81,7 +81,7 @@ autonomy:
   # A finished mission is applied to the project on its own:
   # off | on_done (only when ARCHITECT declared the goal done) | on_pass (any PASSED deliverable).
   # Apply never overwrites a file the operator changed meanwhile (conflict -> blocked, worktree kept) and never deletes.
-  auto_apply: on_pass
+  auto_apply: off
   profiles:                    # budgets per request size; gates and Scope Guard are the same in every profile
     quick:    {max_steps: 2, max_repairs: 1, maker_attempts: 2, inspector_tests: false}
     standard: {max_steps: 6, max_repairs: 3, maker_attempts: 3}

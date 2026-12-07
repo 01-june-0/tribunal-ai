@@ -1405,8 +1405,8 @@ function accountBox(p,key){
   const a=(ai.accounts||{})[key];if(!a)return null;
   // folded away until asked for: one quiet button per card. It opens by itself only while a sign-in is under way.
   const open=!!accountOpen[key]||!!a.pending,wrap=el('div','','ai-account'+(open?' open':'')),box=el('div','','ai-account-body'),line=el('div','','ai-account-line');
-  const need=a.installed!==false&&a.signed_in===false,tog=el('button','','ai-account-toggle'+(need?' need':''));tog.type='button';tog.dataset.k=key+':acct';tog.setAttribute('aria-expanded',String(open));
-  tog.append(el('span',T('계정')+(a.pending?T(' · 로그인 진행 중'):need?T(' · 로그인 필요'):'')),el('i',open?'▴':'▾'));
+  const need=a.installed!==false&&a.signed_in===false,payg=a.signed_in&&(a.method==='api_key'||a.method==='api_console'),tog=el('button','','ai-account-toggle'+(need||payg?' need':''));tog.type='button';tog.dataset.k=key+':acct';tog.setAttribute('aria-expanded',String(open));
+  tog.append(el('span',T('계정')+(a.pending?T(' · 로그인 진행 중'):payg?T(' · API 키 차단됨'):need?T(' · 로그인 필요'):'')),el('i',open?'▴':'▾'));
   tog.onclick=()=>{accountOpen[key]=!open;if(open&&revealed[key]){clearTimeout(revealed[key].timer);delete revealed[key];}paintAI(true);};
   wrap.append(tog);if(!open)return wrap;
   wrap.append(box);box.append(line);
@@ -1419,6 +1419,7 @@ function accountBox(p,key){
     eye.title=T('계정 주소 전체를 20초 동안 보여 줍니다. 저장하지 않습니다.');eye.onclick=()=>toggleReveal(key);line.append(eye);}
   else line.append(el('span',!a.identity_known?(a.signed_in?T('로그인됨 · 계정 이름은 CLI가 알려 주지 않습니다.'):T('계정 이름과 로그인 여부를 CLI가 알려 주지 않습니다.')):a.signed_in?T('로그인됨'):T('로그인 상태를 확인하지 못했습니다.')));
   const sub=[a.method&&ACC_METHOD[a.method],a.org].filter(Boolean).join(' · ');if(sub)box.append(el('small',sub,'ai-note'));
+  if(payg)box.append(el('small',T('API 키(종량제) 로그인은 Tribunal에서 차단됩니다. 구독 계정으로 전환해 주세요.'),'ai-note bad'));
   if(a.pending)box.append(el('small',T('로그인 진행 중 · 터미널과 브라우저에서 마치면 여기가 바뀝니다.'),'ai-note pend'));
   const row=el('div','','ai-account-actions');
   for(const act of (a.actions||[]).concat(a.pending||!a.identity_known||a.signed_in==null?['check']:[])){

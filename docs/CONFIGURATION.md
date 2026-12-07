@@ -149,7 +149,7 @@ autonomy:
   max_steps: 6                 # 한 작업의 단계 수
   max_consecutive_failures: 3
   resume_on_start: true        # 콘솔을 다시 켜면 진행 중이던 작업을 이어 함 (정지한 작업은 그대로)
-  auto_apply: on_pass          # off | on_done | on_pass
+  auto_apply: off              # off | on_done | on_pass
 ```
 
 `auto_apply`는 통과한 결과물을 원본에 자동으로 적용할지를 정합니다. `off`는 항상 내가 적용, `on_done`은 ARCHITECT가 목표 달성을

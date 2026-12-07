@@ -343,13 +343,14 @@ def test_roles_endpoint_accepts_duplicates_and_reports_independence(console):
     assert now["roles"]["inspector"] == "claude" and now["independence"] == "reduced"
 
 
-@pytest.mark.parametrize("roles,independent", [
-    ({"architect": "openai", "maker": "antigravity", "inspector": "openai"}, False),     # Codex planning and reviewing
-    ({"architect": "claude", "maker": "openai", "inspector": "openai"}, False),          # Codex reviewing its own code
-    ({"architect": "claude", "maker": "claude", "inspector": "openai"}, True),
+@pytest.mark.parametrize("roles,independent,allow_proxy_pass", [
+    ({"architect": "openai", "maker": "antigravity", "inspector": "openai"}, False, True),   # Codex planning and reviewing
+    ({"architect": "claude", "maker": "openai", "inspector": "openai"}, False, False),       # Codex reviewing its own code: never auto-PASS
+    ({"architect": "claude", "maker": "claude", "inspector": "openai"}, True, True),
 ])
-def test_orchestrator_judges_console_roles_the_way_the_console_warns(tmp_path, monkeypatch, roles, independent):
-    """Without autonomy a PASS from a non-independent review must stop for a human; with it the PASS is kept and noted."""
+def test_orchestrator_judges_console_roles_the_way_the_console_warns(tmp_path, monkeypatch, roles, independent, allow_proxy_pass):
+    """Without autonomy a PASS from a non-independent review must stop for a human; with it, ARCHITECT==INSPECTOR
+    keeps PASS with REDUCED_INDEPENDENCE while MAKER==INSPECTOR self-review always stops for HUMAN_REQUIRED."""
     from types import SimpleNamespace
     from core.orchestrator import Orchestrator
     from core.state_machine import State
@@ -358,13 +359,16 @@ def test_orchestrator_judges_console_roles_the_way_the_console_warns(tmp_path, m
     assert (role_settings.independence(roles) == "full") is independent
     import logging
     review = SimpleNamespace(verdict="pass", p0=[], p1=[], p2=[], summary="ok")
-    for autonomy, expected in ((False, State.PASS if independent else State.HUMAN_REQUIRED), (True, State.PASS)):
+    for autonomy, expected in (
+        (False, State.PASS if independent else State.HUMAN_REQUIRED),
+        (True, State.PASS if (independent or allow_proxy_pass) else State.HUMAN_REQUIRED),
+    ):
         config = role_settings.apply({"autonomy": {"enabled": autonomy, "architect_proxy": autonomy}})
         orch = Orchestrator(config)
         assert orch._proxy() is autonomy
         decision = SimpleNamespace(decision=State.PASS, rationale="fine")
         assert orch.apply_final_pass_gate(decision, review, logging.getLogger("test")) == expected, (roles, autonomy)
-        if autonomy and not independent:
+        if autonomy and not independent and expected == State.PASS:
             assert "REDUCED_INDEPENDENCE" in decision.rationale        # kept, but written down
 
 

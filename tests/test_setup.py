@@ -262,8 +262,8 @@ def test_starting_from_the_project_needs_the_token(http_server, monkeypatch):
 
 def test_the_apply_switch_reads_freely_and_saves_only_with_the_token(http_server):
     """「결과 적용」 under the input box: anyone on the page may read it, only the console's own page may change it."""
-    assert request(http_server, "GET", "/ops/apply", token=None) == (200, {"auto_apply": "on_pass", "choices": ["on_pass", "on_done", "off"], "source": "config"})
-    assert request(http_server, "POST", "/ops/apply", {"auto_apply": "off"}, token=None)[0] == 403
+    assert request(http_server, "GET", "/ops/apply", token=None) == (200, {"auto_apply": "off", "choices": ["on_pass", "on_done", "off"], "source": "config"})
+    assert request(http_server, "POST", "/ops/apply", {"auto_apply": "on_pass"}, token=None)[0] == 403
     assert request(http_server, "POST", "/ops/apply", {"auto_apply": "always"})[0] == 400
-    assert request(http_server, "POST", "/ops/apply", {"auto_apply": "off"}) == (200, {"auto_apply": "off"})
-    assert request(http_server, "GET", "/ops/apply", token=None)[1] == {"auto_apply": "off", "choices": ["on_pass", "on_done", "off"], "source": "console"}
+    assert request(http_server, "POST", "/ops/apply", {"auto_apply": "on_pass"}) == (200, {"auto_apply": "on_pass"})
+    assert request(http_server, "GET", "/ops/apply", token=None)[1] == {"auto_apply": "on_pass", "choices": ["on_pass", "on_done", "off"], "source": "console"}

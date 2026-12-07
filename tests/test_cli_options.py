@@ -31,7 +31,7 @@ def test_claude_is_light_by_default_even_without_a_file(local_config):
 
 def test_claude_light_off_model_and_effort(local_config):
     local_config.write_text("cli_options:\n  claude_light: false\n  claude_model: sonnet\n  claude_effort: medium\n")
-    assert cli_models.claude_extra_args() == ["--model", "sonnet", "--effort", "medium"]
+    assert cli_models.claude_extra_args() == [*cli_models.CLAUDE_READONLY_ARGS, "--model", "sonnet", "--effort", "medium"]
 
 
 def test_invalid_values_never_reach_the_command_line(local_config):
@@ -57,7 +57,7 @@ def test_broken_yaml_falls_back(local_config):
 @pytest.mark.parametrize("value", ["false", '"false"', "'off'", "0", "no"])
 def test_claude_light_off_spellings(local_config, value):
     local_config.write_text(f"cli_options:\n  claude_light: {value}\n")
-    assert cli_models.claude_extra_args() == []
+    assert cli_models.claude_extra_args() == list(cli_models.CLAUDE_READONLY_ARGS)
 
 
 def test_codex_light_can_be_turned_off(local_config):

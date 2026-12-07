@@ -183,8 +183,8 @@ def _refresh_agy_models() -> None:
         from core.env_utils import get_sanitized_env, resolve_cli
         exe = resolve_cli("agy")
         if exe:
-            done = subprocess.run([exe, "models"], capture_output=True, text=True, timeout=40, env=get_sanitized_env(),
-                                  stdin=subprocess.DEVNULL)
+            done = subprocess.run([exe, "models"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                  timeout=40, env=get_sanitized_env(), stdin=subprocess.DEVNULL)
             models = parse_agy_models(done.stdout)
             if models:
                 _AGY_MODELS["models"] = models

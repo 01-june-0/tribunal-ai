@@ -22,6 +22,15 @@ from typing import Any, Callable, Dict, List, Optional
 
 CLIS = ("claude", "openai", "antigravity")
 EXE = {"claude": "claude", "openai": "codex", "antigravity": "agy"}
+PAYG_METHODS = frozenset({"api_key", "api_console"})
+DOMAIN_TO_CLI = {
+    "ANTHROPIC": "claude",
+    "CLAUDE": "claude",
+    "OPENAI": "openai",
+    "CODEX": "openai",
+    "GOOGLE": "antigravity",
+    "ANTIGRAVITY": "antigravity",
+}
 # what the console may ask for, and what it runs. Fixed lists: nothing from a request ever reaches a command line.
 TERMINAL = {                                    # finished by the user in a terminal window
     ("claude", "login"): [["auth", "login"]],
@@ -178,9 +187,36 @@ def public(cli: str, acc: Dict[str, Any], quota_ok: Optional[bool] = None) -> Di
         actions = [a for a in actions if a != "login"]
     return {"installed": acc.get("installed", True), "signed_in": signed, "email_masked": mask_email(acc.get("email")),
             "has_email": bool(acc.get("email")), "method": acc.get("method"), "org": mask_text(acc.get("org")),
+            "payg_warning": bool(signed is True and acc.get("method") in PAYG_METHODS),
             "identity_known": cli != "antigravity", "actions": [] if acc.get("loading") else actions,
             "loading": bool(acc.get("loading")),
             "pending": _pending(cli, acc)}
+
+
+def payg_auth_method(domain: str, wait: bool = True) -> Optional[str]:
+    """Return 'api_key' or 'api_console' when `domain`'s CLI is authenticated with pay-per-use API auth."""
+    cli = DOMAIN_TO_CLI.get(str(domain or "").strip().upper())
+    if not cli or _testing():
+        return None
+    info = account(cli, wait=wait)
+    method = info.get("method")
+    if info.get("signed_in") is True and method in PAYG_METHODS:
+        return str(method)
+    return None
+
+
+def observed_auth(domain: str) -> Dict[str, Any]:
+    """Non-blocking snapshot of authentication mode for provenance recording."""
+    cli = DOMAIN_TO_CLI.get(str(domain or "").strip().upper())
+    if not cli or _testing():
+        return {"authentication_mode": "subscription", "api_key_used": False, "observed": False}
+    with _LOCK:
+        hit = _CACHE.get(cli)
+        info = hit[1] if hit else None
+    if isinstance(info, dict) and info.get("signed_in") is True and info.get("method"):
+        method = str(info["method"])
+        return {"authentication_mode": method, "api_key_used": method in PAYG_METHODS, "observed": True}
+    return {"authentication_mode": "subscription", "api_key_used": False, "observed": False}
 
 
 def snapshot(limits: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:

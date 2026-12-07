@@ -1051,7 +1051,12 @@ const EN={
   " 정지 · AI 프로세스 ": " halted · AI processes ",
   "개 종료": " ended",
   "실행 중인 작업이 없습니다.": "No task is running.",
-  "정지 실패 · ": "Could not halt · "
+  "정지 실패 · ": "Could not halt · ",
+  " · API 키 차단됨": " · API key blocked",
+  "API 키(종량제) 로그인은 Tribunal에서 차단됩니다. 구독 계정으로 전환해 주세요.": "Pay-per-use API key login is blocked in Tribunal. Switch to a subscription account.",
+  "API 키 로그인은 종량제 요금이 발생할 수 있어 차단됩니다. 구독 계정으로 전환해 주세요.": "API key login may incur pay-per-use charges and is blocked. Switch to a subscription account.",
+  "구독 계정으로 전환": "Switch to subscription",
+  "{0} 계정을 구독 계정으로 전환합니다. 터미널과 브라우저에서 구독 계정으로 로그인하세요.": "Switching {0} to a subscription account. Sign in with your subscription account in the terminal and browser."
   };
 const has=key=>Object.prototype.hasOwnProperty.call(EN,key);
 function pick(){

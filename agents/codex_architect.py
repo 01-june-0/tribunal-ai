@@ -62,6 +62,8 @@ class CodexArchitect(BaseArchitect):
         duration = self.last_execution_info.get("execution_duration_sec")
         actual_exit_code = self.last_execution_info.get("exit_code")   # None when no process ran (never a default)
 
+        from core import cli_accounts
+        auth = cli_accounts.observed_auth("OPENAI")
         return AgentProvenanceRecord(
             agent="ARCHITECT",
             provider="openai",
@@ -72,8 +74,8 @@ class CodexArchitect(BaseArchitect):
             version=version,
             exit_code=actual_exit_code,
             duration_sec=duration,
-            authentication_mode="subscription",
-            api_key_used=False,
+            authentication_mode=auth["authentication_mode"],
+            api_key_used=auth["api_key_used"],
             timestamp=datetime.utcnow().isoformat()
         )
 

@@ -40,7 +40,7 @@ async function load(fresh){
   lastInstalled=n;return st;
 }
 const installed=()=>st?AIS.filter(a=>st.clis[a.key].installed).length:0;
-function signedIn(a){const acc=(st.accounts||{})[a.key]||{};return a.key==='antigravity'?acc.signed_in!==false:acc.signed_in===true;}   // Antigravity does not say: installed counts
+function signedIn(a){const acc=(st.accounts||{})[a.key]||{};if(acc.method==='api_key'||acc.method==='api_console')return false;return a.key==='antigravity'?acc.signed_in!==false:acc.signed_in===true;}   // Antigravity does not say: installed counts
 const ready=()=>st?AIS.filter(a=>st.clis[a.key].installed&&signedIn(a)).length:0;
 function stepState(i){
   if(!st)return '';
@@ -138,6 +138,7 @@ function paintBody(){
       if(a.key==='antigravity'){sub=T('계정과 로그인 여부를 CLI가 알려 주지 않습니다. 처음이면 터미널에서 열어 로그인하세요.');
         right=button(T('터미널에서 열기'),()=>ask('login:antigravity',T('Antigravity를 터미널에서 엽니다. 처음이면 거기서 로그인합니다.'),a.login));}
       else if(acc.loading||acc.signed_in==null){sub=T('확인하는 중…');right=spinner();}
+      else if(acc.signed_in&&(acc.method==='api_key'||acc.method==='api_console')){sub=T('API 키 로그인은 종량제 요금이 발생할 수 있어 차단됩니다. 구독 계정으로 전환해 주세요.');right=button(T('구독 계정으로 전환'),()=>ask('switch:'+a.key,T('{0} 계정을 구독 계정으로 전환합니다. 터미널과 브라우저에서 구독 계정으로 로그인하세요.',a.name),a.key==='claude'?'claude auth logout && claude auth login':'codex logout && codex login'));}
       else if(acc.signed_in){sub=T('로그인됨')+(acc.email_masked?' · '+acc.email_masked:'');right=stateText(T('✓ 로그인됨'),'ok');}
       else if(acc.pending){sub=T('터미널 창에서 로그인을 마쳐 주세요.');right=stateText(T('로그인 진행 중…'),'wait');}
       else{sub=T('로그인되어 있지 않습니다');right=button(T('로그인'),()=>ask('login:'+a.key,T('{0}에 로그인합니다. 브라우저가 열리면 구독 계정으로 로그인하세요.',a.name),a.login));}
@@ -184,7 +185,7 @@ function paint(){
 
 // ---- doing things
 function ask(item,what,shown){
-  const login=item.startsWith('login:'),command=shown||(st.commands[item]||{}).command;if(!command)return;
+  const login=item.startsWith('login:')||item.startsWith('switch:'),command=shown||(st.commands[item]||{}).command;if(!command)return;
   pending={item,command};$('su-d-what').textContent=what;$('su-d-cmd').textContent=command;
   $('su-d-note').textContent=login?T('로그인은 그 AI의 공식 명령이 새 터미널 창에서 합니다. Tribunal은 비밀번호와 토큰을 읽지 않습니다.')
     :T('터미널 창에서 진행 상황을 볼 수 있고, 비밀번호를 묻는 경우 그 창에 직접 입력합니다. 끝나면 이 화면이 다시 확인합니다.');
@@ -194,8 +195,8 @@ function closeAsk(){$('su-veil').hidden=true;pending=null;}
 async function confirmAsk(){
   const p=pending;closeAsk();if(!p)return;
   try{
-    if(p.item.startsWith('login:')){        // the same sign-in the AI settings panel starts (core/cli_accounts.py)
-      const cli=p.item.slice(6),[res,out]=await post('/ops/ai/account',{cli,action:cli==='antigravity'?'open':'login'});
+    if(p.item.startsWith('login:')||p.item.startsWith('switch:')){        // the same sign-in the AI settings panel starts (core/cli_accounts.py)
+      const isSwitch=p.item.startsWith('switch:'),cli=p.item.slice(isSwitch?7:6),[res,out]=await post('/ops/ai/account',{cli,action:isSwitch?'switch':(cli==='antigravity'?'open':'login')});
       if(!res.ok)throw Error(out.error||res.status);
       if(out.status==='started')notice(T('터미널 창을 열었습니다. 거기서 로그인을 마치면 이 화면이 스스로 확인합니다.'));
       else if(out.status==='manual')prompt(T('이 환경에서는 터미널 창을 열 수 없습니다. 아래 명령을 터미널에서 직접 실행해 주세요.'),out.command);

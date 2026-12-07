@@ -47,9 +47,11 @@ def test_1_normal_topology_gpt_antigravity_codex_allows_pass():
         subprocess.run(["git", "add", "."], cwd=str(proj_dir), check=True, capture_output=True)
         subprocess.run(["git", "commit", "-m", "Initial"], cwd=str(proj_dir), check=True, capture_output=True)
 
-        class MockGPTArchitect(BaseArchitect):
-            provider = "openai"
-            agent_family = "gpt"
+        # Three-provider independent topology (Claude Architect + Antigravity Maker + Codex Inspector):
+        # same-provider OpenAI+OpenAI is blocked by the independence guard (verified in test_ai_settings / test_audit_remediation).
+        class MockClaudeArchitect(BaseArchitect):
+            provider = "anthropic"
+            agent_family = "claude"
             def create_order(self, goal, context, **kwargs):
                 return OrderSchema(
                     goal=goal,
@@ -65,8 +67,8 @@ def test_1_normal_topology_gpt_antigravity_codex_allows_pass():
                 return {"type": "QUESTION", "response": "mock"}
             def get_provenance(self, exit_code=0):
                 return AgentProvenanceRecord(
-                    agent="ARCHITECT", provider="openai", runtime="codex-cli", model="gpt-4o",
-                    executable="codex", invocation_command="codex", version="1.0.0",
+                    agent="ARCHITECT", provider="anthropic", runtime="claude-code-cli", model="claude-sonnet",
+                    executable="claude", invocation_command="claude", version="1.0.0",
                     exit_code=exit_code, timestamp=datetime.utcnow().isoformat()
                 )
 
@@ -85,7 +87,7 @@ def test_1_normal_topology_gpt_antigravity_codex_allows_pass():
                 )
 
         cfg = {
-            "architect": {"provider": "openai"},
+            "architect": {"provider": "claude"},
             "maker": {"provider": "antigravity"},
             "inspector": {"provider": "codex"},
             "verification": {"test_command": "python -m pytest tests/test_calc.py"}
@@ -93,7 +95,7 @@ def test_1_normal_topology_gpt_antigravity_codex_allows_pass():
 
         orch = Orchestrator(
             config=cfg,
-            architect_agent=MockGPTArchitect(),
+            architect_agent=MockClaudeArchitect(),
             inspector_agent=MockCodexInspector()
         )
 

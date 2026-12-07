@@ -175,7 +175,7 @@ def test_official_cli_commands_are_read_only_and_subscription_only():
     google, google_stdin, _ = runner._command("GOOGLE", "agy", "p")
     assert codex == ["codex", "exec", "--sandbox", "read-only", "-"] and codex_stdin == "p"
     assert claude == ["claude", "--print", "--output-format", "json", "--setting-sources", "project,local"] and claude_stdin == "p"
-    assert google == ["agy", "--input-format", "stream-json", "--output-format", "stream-json", "--sandbox"]
+    assert google == ["agy", "--input-format", "stream-json", "--output-format", "stream-json", "--mode", "plan", "--sandbox"]
     google_message = json.loads(google_stdin)
     assert google_message["event"] == "user"
     assert google_message["message"]["content"][0]["text"] == "p"

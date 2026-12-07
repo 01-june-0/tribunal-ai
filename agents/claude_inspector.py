@@ -162,10 +162,10 @@ class ClaudeInspector:
         )
 
         from core.cli_models import claude_print_argv, claude_print_description
-        invocation_cmd = claude_print_description(json_output=False)
+        invocation_cmd = claude_print_description(json_output=True)
         self.logger.info(f"[Claude Inspector] Invoking via ProcessTreeRunner: {self.executable} in {wt}")
 
-        cmd = claude_print_argv(self.executable, json_output=False)
+        cmd = claude_print_argv(self.executable, json_output=True)
         res = ProcessTreeRunner.run(
             argv=cmd,
             cwd=str(wt),
@@ -200,13 +200,14 @@ class ClaudeInspector:
 
         if res.exit_code != 0:
             err_text = res.stderr or res.stdout
+            clipped = err_text if len(err_text) <= 800 else err_text[:300] + "\n...\n" + err_text[-495:]
             self.logger.error(f"Claude CLI failed: {err_text}")
             return ReviewResultSchema(
                 verdict="changes_required",
-                p0=[f"Claude CLI exited with error code {res.exit_code}: {err_text[:200]}"],
+                p0=[f"Claude CLI exited with error code {res.exit_code}: {clipped}"],
                 p1=[],
                 p2=[],
-                summary=f"Claude CLI execution failed: {err_text[:200]}"
+                summary=f"Claude CLI execution failed: {clipped}"
             )
 
         if not res.stdout or not res.stdout.strip():
@@ -219,8 +220,26 @@ class ClaudeInspector:
                 summary="UNPARSEABLE_REVIEW: Empty stdout"
             )
 
+        raw_text = res.stdout
         try:
-            data = self._extract_json(res.stdout)
+            env = json.loads(raw_text)
+            if isinstance(env, dict) and "result" in env and "verdict" not in env:
+                if env.get("is_error"):
+                    err_detail = str(env.get("result") or "")
+                    clipped = err_detail if len(err_detail) <= 800 else err_detail[:300] + "\n...\n" + err_detail[-495:]
+                    return ReviewResultSchema(
+                        verdict="changes_required",
+                        p0=[f"Claude CLI error result: {clipped}"],
+                        p1=[],
+                        p2=[],
+                        summary=f"Claude CLI error result: {clipped}"
+                    )
+                raw_text = str(env.get("result") or "")
+        except json.JSONDecodeError:
+            pass
+
+        try:
+            data = self._extract_json(raw_text)
             if not isinstance(data, dict):
                 raise ValueError("Parsed review content is not a valid JSON object")
             return ReviewResultSchema.model_validate(data)
@@ -241,6 +260,8 @@ class ClaudeInspector:
         duration = self.last_execution_info.get("execution_duration_sec")
         actual_exit_code = self.last_execution_info.get("exit_code")   # None when no process ran (never a default)
 
+        from core import cli_accounts
+        auth = cli_accounts.observed_auth("ANTHROPIC")
         return AgentProvenanceRecord(
             agent="INSPECTOR",
             provider="anthropic",
@@ -251,8 +272,8 @@ class ClaudeInspector:
             version=version,
             exit_code=actual_exit_code,
             duration_sec=duration,
-            authentication_mode="subscription",
-            api_key_used=False,
+            authentication_mode=auth["authentication_mode"],
+            api_key_used=auth["api_key_used"],
             timestamp=datetime.utcnow().isoformat()
         )
 
