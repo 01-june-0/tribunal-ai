@@ -230,8 +230,8 @@ EMPTY_START = "Tribunal AI: empty starting point"     # core/bootstrap.py's firs
 
 
 def practice_name(lang: str = "ko", sysname: Optional[str] = None) -> str:
-    """A Korean name only where it is safe everywhere: Windows' cmd scripts (run_preview) handle a plain name best."""
-    return "Tribunal 연습" if lang == "ko" and (sysname or system()) != "win" else "Tribunal Practice"
+    """ASCII-only, space-free folder name so shells, git, and previews never stumble over non-ASCII or spaces."""
+    return "tribunal-practice"
 
 
 def _made_by_us(path: Path) -> bool:
@@ -249,7 +249,7 @@ def practice_folder(lang: str = "ko") -> Path:
     next free name is taken."""
     base = practice_name(lang)
     for n in range(1, 20):
-        path = Path.home() / (base if n == 1 else f"{base} {n}")
+        path = Path.home() / (base if n == 1 else f"{base}-{n}")
         if path.is_symlink():
             continue
         if not path.exists():

@@ -449,6 +449,7 @@ Codex 로그아웃 → 로그인, 계정 변경, 작업 중 로그아웃 거절.
 | 2026-11-24 | 실제 AI로 감리 독립 테스트 실패 → 수정 회차, `director run`, 설계 시간 초과 확인 · `director run` 끝 요약에 멈춘 이유 · 기록 없는 결과물의 충돌 건너뛰기 적용 확인과 변경 내용 창 안내 · 프로젝트 고르기 문구 · 적용한 결과물 다시 보기와 두 탭의 적용 기록 맞춤 · 프로젝트 폴더 열기 · 실행해 보기 · AI가 빠졌을 때의 작은 개선 6가지 · Linux 확인(Docker) · 창 앱 실행해 보기와 tkinter · 입력창 안내 문구 · 문서 최신화 · 처음 실행 도우미 |
 | 2026-11-25 | 처음 실행 도우미의 Linux 자동 시험 고침 · 배포 3단계: 설치 한 줄, 바로 가기, 지우기 한 줄 · 배포 4단계: 앱 창 · 앱 아이콘(시안 C) · Dock 이름 · 배포 5단계: 설치 파일(서명 없음) · Node 테스트 검증과 과정 기록 요구 금지 · Windows 설치 한 줄의 실행 정책 · 실행해 보기에서 Store의 가짜 python 대신 Tribunal의 Python · Windows 실행해 보기에서 서버가 뜨면 브라우저 열기 · 직접 실행 모드(만듦, 실제 CLI 시험 전) |
 | 2026-12-07 | 감사 조치(1→2→3): `_swap_agent`·`_autonomous_role_assignment`·`apply_final_pass_gate`의 MAKER==INSPECTOR·1-AI 붕괴·검증 전 자동적용(`auto_apply: off`) 차단 및 `agent_guard` 파일 도구 훅·`git`/`venv` 경계 강화 · `env_utils`·`cli_accounts`·`cli_runner`·콘솔 UI의 종량제 API 인증 차단 및 실제 인증 출처 기록 · `ResultManager` 기존 실패/P2 통과 적용 패리티, Claude/Antigravity 읽기 전용 강제, Codex 제거 플래그 정리, `ClaudeInspector` JSON 토큰 추적, `resume()` 예비 설계자 페일오버, `usage`·UTF-8·`tribunal doctor` 보강 |
+| 2026-12-07 (v3.2.2) | 첫 실행 연습 폴더(`~/tribunal-practice`, 충돌 시 `~/tribunal-practice-2`)와 「새 프로젝트…」 기본 위치(`Documents/tribunal-projects`)에서 한글·공백 제거, 기존 `Tribunal Projects` 폴더 휴지통 보호 유지 |
 
 ## 미뤄 둔 것
 

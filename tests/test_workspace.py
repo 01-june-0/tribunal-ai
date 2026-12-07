@@ -44,7 +44,9 @@ def test_a_new_folder_is_made_and_an_existing_one_is_never_reused(tmp_path):
 def test_the_default_place_is_documents(monkeypatch, tmp_path):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     (tmp_path / "Documents").mkdir()
-    assert workspace.default_parent() == tmp_path / "Documents" / "Tribunal Projects"
+    parent = workspace.default_parent()
+    assert parent == tmp_path / "Documents" / "tribunal-projects"
+    assert parent.name.isascii() and " " not in parent.name
 
 
 def test_broad_and_own_folders_are_never_discarded(tmp_path):

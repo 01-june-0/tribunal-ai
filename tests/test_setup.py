@@ -154,14 +154,14 @@ def test_practice_folder_never_takes_over_a_folder_in_use(monkeypatch, tmp_path)
     monkeypatch.setattr(setup, "system", lambda: "mac")
     monkeypatch.setattr(setup, "_git", lambda: setup.shutil.which("git"))      # a Linux /usr/bin/git is no Mac stub
     monkeypatch.setattr(setup.Path, "home", classmethod(lambda cls: tmp_path))
-    assert setup.practice_folder("ko") == tmp_path / "Tribunal 연습"
-    (tmp_path / "Tribunal 연습").mkdir(); (tmp_path / "Tribunal 연습" / "notes.txt").write_text("mine", encoding="utf-8")
-    assert setup.practice_folder("ko") == tmp_path / "Tribunal 연습 2"
-    (tmp_path / "Tribunal Practice" / ".git").mkdir(parents=True)                # someone's own project of that name
-    assert setup.practice_folder("en") == tmp_path / "Tribunal Practice 2"
+    assert setup.practice_folder("ko") == tmp_path / "tribunal-practice"
+    (tmp_path / "tribunal-practice").mkdir(); (tmp_path / "tribunal-practice" / "notes.txt").write_text("mine", encoding="utf-8")
+    assert setup.practice_folder("ko") == tmp_path / "tribunal-practice-2"
+    (tmp_path / "tribunal-practice-2" / ".git").mkdir(parents=True)             # someone's own project of that name
+    assert setup.practice_folder("en") == tmp_path / "tribunal-practice-3"
     made = setup.make_practice("en", select=lambda p: "PROJECT_SELECTED: " + p)["path"]
-    assert Path(made) == tmp_path / "Tribunal Practice 2"
-    assert setup.practice_folder("en") == tmp_path / "Tribunal Practice 2"      # the one Tribunal made: used again
+    assert Path(made) == tmp_path / "tribunal-practice-3"
+    assert setup.practice_folder("en") == tmp_path / "tribunal-practice-3"      # the one Tribunal made: used again
 
 
 @pytest.mark.skipif(setup.os.name == "nt", reason="links need extra rights on Windows")
@@ -169,12 +169,15 @@ def test_practice_folder_does_not_follow_a_link(monkeypatch, tmp_path):
     monkeypatch.setattr(setup, "system", lambda: "mac")
     monkeypatch.setattr(setup.Path, "home", classmethod(lambda cls: tmp_path))
     (tmp_path / "real").mkdir()
-    (tmp_path / "Tribunal Practice").symlink_to(tmp_path / "real")
-    assert setup.practice_folder("en") == tmp_path / "Tribunal Practice 2"
+    (tmp_path / "tribunal-practice").symlink_to(tmp_path / "real")
+    assert setup.practice_folder("en") == tmp_path / "tribunal-practice-2"
 
 
 def test_windows_gets_a_plain_practice_name():
-    assert setup.practice_name("ko", "win") == "Tribunal Practice" and setup.practice_name("ko", "mac") == "Tribunal 연습"
+    for lang in ("ko", "en"):
+        for sysname in ("win", "mac", "linux"):
+            name = setup.practice_name(lang, sysname)
+            assert name == "tribunal-practice" and name.isascii() and " " not in name
 
 
 def test_newly_installed_programs_are_found_without_a_restart(monkeypatch, tmp_path):

@@ -2,7 +2,7 @@
 
 The console's stage shows the newest task. "새로 시작" records when the person asked for a clean screen; a task that
 is not running and was last touched before that is no longer the one the stage shows (its records stay). A new
-project is an empty folder under Documents/Tribunal Projects by default. Discarding a project moves its folder to the
+project is an empty folder under Documents/tribunal-projects by default. Discarding a project moves its folder to the
 operating system's trash (it can be restored from there), never deletes it outright.
 """
 from __future__ import annotations
@@ -69,9 +69,9 @@ def cut_chain() -> str:
 
 
 def default_parent() -> Path:
-    """Where a new project goes unless the person picks another place: Documents/Tribunal Projects."""
+    """Where a new project goes unless the person picks another place: Documents/tribunal-projects."""
     docs = Path.home() / "Documents"
-    return (docs if docs.is_dir() else Path.home()) / "Tribunal Projects"
+    return (docs if docs.is_dir() else Path.home()) / "tribunal-projects"
 
 
 def check_name(name: str) -> str:
@@ -165,7 +165,7 @@ def _protected_folders() -> list:
     names = ("Documents", "Desktop", "Downloads", "Library", "Pictures", "Music", "Movies", "Videos", "Public",
              "Applications", "AppData", "OneDrive", "Dropbox", "iCloud Drive", "Google Drive", ".Trash", "Developer",
              "Projects", "src", "code", "workspace", "repos")
-    out = [home, Path(home.anchor), default_parent()] + [home / n for n in names]
+    out = [home, Path(home.anchor), default_parent(), home / "Documents" / "Tribunal Projects", home / "Tribunal Projects"] + [home / n for n in names]
     out += [p for p in home.glob("OneDrive*")] + [Path(os.environ[k]) for k in ("USERPROFILE", "APPDATA", "LOCALAPPDATA",
                                                                               "PROGRAMFILES", "SYSTEMROOT") if os.environ.get(k)]
     return [p for p in out if p.exists()]
