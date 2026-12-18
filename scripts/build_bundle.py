@@ -65,7 +65,8 @@ def version() -> str:
 def standalone_python(work: Path, offline: bool) -> Path:
     """A private copy of uv's standalone CPython (its folder: bin/ or python.exe at the top)."""
     # One uv already manages is copied as it is; otherwise uv fetches one into a private folder.
-    known = subprocess.run(["uv", "python", "find", "--managed-python", PYTHON_VERSION],
+    # A checkout's .venv can match --managed-python but lacks the standalone runtime.
+    known = subprocess.run(["uv", "python", "find", "--system", "--managed-python", PYTHON_VERSION],
                            capture_output=True, text=True)
     source = None
     if known.returncode == 0 and known.stdout.strip():
@@ -287,7 +288,7 @@ def build_windows(py: Path, work: Path, out: Path, iscc: str) -> Path:
     script.write_text(ISS.replace("@VERSION@", version()).replace("@OUT@", str(out)).replace("@SRC@", str(src))
                       .replace("@ICON@", str(ICONS / "tribunal.ico")).replace("@LICENSE@", str(terms))
                       .replace("@ARGS@", " ".join(LAUNCH_ARGS)),
-                      encoding="utf-8")
+                      encoding="utf-8-sig")
     run([iscc, "/Q", script])
     return out / f"Tribunal-AI-{version()}-windows-x64-setup.exe"
 
@@ -324,8 +325,17 @@ def main() -> None:
     ap.add_argument("--out", default=str(ROOT / "dist"))
     ap.add_argument("--offline", action="store_true", help="use only what uv has cached")
     ap.add_argument("--appimagetool", default=shutil.which("appimagetool") or "appimagetool")
-    ap.add_argument("--iscc", default=shutil.which("iscc") or r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe")
+    ap.add_argument("--iscc", default=shutil.which("iscc"))
     args = ap.parse_args()
+    if system() == "windows" and not args.iscc:
+        for key, subdir in (("LOCALAPPDATA", "Programs"), ("ProgramFiles(x86)", ""), ("ProgramFiles", "")):
+            if os.environ.get(key):
+                compiler = Path(os.environ[key]) / subdir / "Inno Setup 6" / "ISCC.exe"
+                if compiler.is_file():
+                    args.iscc = str(compiler)
+                    break
+        else:
+            ap.error("Install Inno Setup 6 or supply --iscc PATH")
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="tribunal-bundle-") as tmp:

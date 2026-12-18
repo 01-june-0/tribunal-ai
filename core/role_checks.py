@@ -44,11 +44,20 @@ def run_added_code(folder: Path, timeout: Optional[float] = None) -> Optional[st
     try:
         out, err = proc.communicate(timeout=timeout or CODE_TIMEOUT)
     except subprocess.TimeoutExpired:
+        if os.name == "nt":
+            from core.process_runner import ProcessTreeRunner
+            if proc.poll() is None and not ProcessTreeRunner.kill_process_tree(proc.pid):
+                proc.kill()
+        else:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                proc.kill()
+        # A detached child may still hold a pipe open.
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError, AttributeError):
-            proc.kill()
-        proc.communicate()
+            proc.communicate(timeout=2)
+        except subprocess.TimeoutExpired:
+            proc.wait(timeout=2)
         return "the written code did not finish"
     return None if proc.returncode == 0 else (err or out or "failed").strip()[-300:]
 

@@ -2,6 +2,7 @@
 
 Nothing here opens a terminal or a browser: the launcher is replaced in every test that starts something."""
 import json
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -69,6 +70,19 @@ def test_guessing_from_the_files(tmp_path):
     assert rp.guess(_write(tmp_path / "lib", {"src/calc.py": "def add(a, b):\n    return a + b\n"})) is None
 
 
+@pytest.fixture
+def python_commands(monkeypatch):
+    """These plans assume both command names work, even on a Windows Store-only PATH."""
+    which = rp.shutil.which
+
+    def resolve(name, *args, **kwargs):
+        if name in ("python", "python3"):
+            return sys.executable
+        return which(name, *args, **kwargs)
+
+    monkeypatch.setattr(rp.shutil, "which", resolve)
+
+
 class _RM:
     """Just enough of ResultManager for plan()."""
     def __init__(self, tmp, state="READY", run_state="PASS", worktree=True):
@@ -88,7 +102,7 @@ class _RM:
     def worktree_contained(self, project, wt): return str(wt).startswith(str(Path(project) / ".director_worktrees"))
 
 
-def test_the_plan_runs_a_waiting_result_in_a_copy_and_an_applied_one_in_the_project(tmp_path):
+def test_the_plan_runs_a_waiting_result_in_a_copy_and_an_applied_one_in_the_project(tmp_path, python_commands):
     rm = _RM(tmp_path)
     p = rp.plan("RUN-1", rm=rm)
     assert p["found"] and p["where"] == "copy" and p["command"] == f"{PY} main.py" and p["source"] == "guess"
@@ -105,7 +119,7 @@ def test_the_plan_runs_a_waiting_result_in_a_copy_and_an_applied_one_in_the_proj
     assert rp.plan("RUN-1", rm=_RM(tmp_path / "c", worktree=False))["reason"] == "worktree missing"
 
 
-def test_a_static_page_is_served_on_a_free_local_port(tmp_path):
+def test_a_static_page_is_served_on_a_free_local_port(tmp_path, python_commands):
     rm = _RM(tmp_path)
     (rm.wt / "main.py").unlink(); _write(rm.wt, {"index.html": "<p>hi</p>"})
     p = rp.plan("RUN-1", rm=rm)
@@ -118,7 +132,7 @@ def test_a_static_page_is_served_on_a_free_local_port(tmp_path):
     assert folder != rm.wt and (folder / "index.html").is_file() and not (folder / ".git").exists()   # a copy
 
 
-def test_only_the_plan_that_was_shown_starts(tmp_path):
+def test_only_the_plan_that_was_shown_starts(tmp_path, python_commands):
     rm = _RM(tmp_path)
     started = []
     launcher = lambda *a: started.append(a) or True
@@ -308,7 +322,7 @@ def test_a_page_already_served_by_something_else_is_not_opened(tmp_path, monkeyp
     assert rp._open_terminal("RUN-1", tmp_path, "npm run dev", "http://localhost:3000/") and len(threads) == 1
 
 
-def test_a_fixed_port_still_held_by_an_earlier_try_becomes_a_free_one(tmp_path):
+def test_a_fixed_port_still_held_by_an_earlier_try_becomes_a_free_one(tmp_path, python_commands):
     """Windows 2026-12-01: the window of the first try kept serving on 8000, so the second try failed at once and
     its page was never opened. A port the command names that is already taken is swapped for a free one."""
     import socket
@@ -357,7 +371,7 @@ def _window(marker):
     return proc, int(proc.stdout.readline().strip())
 
 
-def test_an_earlier_try_window_is_closed_so_its_fixed_port_comes_free(tmp_path):
+def test_an_earlier_try_window_is_closed_so_its_fixed_port_comes_free(tmp_path, python_commands):
     """Windows 2026-12-01 (follow-up): instead of moving to another port, the next try closes the window Tribunal
     opened before - with the server running in it - and starts on the port the Maker chose."""
     import psutil

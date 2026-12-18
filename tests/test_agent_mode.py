@@ -85,11 +85,13 @@ def _order(**kw):
     ("cargo", ["build"], None),
     ("brew.exe", ["install", "x"], "system_install"),
 ])
-def test_what_waits_for_the_person(name, args, expected):
+def test_what_waits_for_the_person(name, args, expected, monkeypatch):
+    monkeypatch.delenv("VIRTUAL_ENV", raising=False)
     assert agent_guard.classify(name, args) == expected
 
 
-def test_pip_inside_a_virtual_environment_is_fine(tmp_path):
+def test_pip_inside_a_virtual_environment_is_fine(tmp_path, monkeypatch):
+    monkeypatch.delenv("VIRTUAL_ENV", raising=False)
     venv = tmp_path / ".venv" / "bin"
     venv.mkdir(parents=True)
     (tmp_path / ".venv" / "pyvenv.cfg").write_text("home = x\n")

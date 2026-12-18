@@ -2,6 +2,9 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .venv/
+.venv-macos/
+dist/
+.claude/settings.local.json
 venv/
 .DS_Store
 

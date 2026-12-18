@@ -114,6 +114,31 @@ powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/01-
 
 ## 저장소에서 돌리기 (개발용)
 
+### Windows PowerShell
+
+Git, uv, Node.js를 설치한 뒤 저장소 루트에서 실행합니다. uv가 Python 3.13과 Windows용 의존성을 준비합니다.
+다른 운영체제에서 복사한 `.venv`가 있다면 먼저 다른 이름으로 보관하세요.
+
+```powershell
+uv sync --locked --python 3.13
+uv run --locked tribunal doctor
+$env:PYTHONUTF8 = '1'
+uv run --locked python -m pytest -q -p no:cacheprovider
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\start-companion.ps1
+# 콘솔 사용을 마친 뒤
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\stop-companion.ps1
+```
+
+배포 파일은 `dist`에 생성됩니다. Windows x64 설치 파일을 만들 때는 Inno Setup 6이 필요합니다.
+사용자별 설치와 시스템 설치를 자동으로 찾습니다. 다른 경로는 `--iscc`로 지정할 수 있습니다.
+
+```powershell
+uv build --wheel
+uv run --locked python scripts/build_bundle.py
+```
+
+### macOS · Linux
+
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt

@@ -231,12 +231,12 @@ def test_e_dashboard_single_instance(isolate_provider_db):
 # ------------------------------------------------------------------ TEST F: cross-process Antigravity lock
 
 CHILD_HOLDER = r'''
-import sys, time, json
+import os, sys, time
 sys.path.insert(0, sys.argv[3])
 from core.file_lock import FileLock
 lock = FileLock(sys.argv[1], note="child")
 ok = lock.try_acquire()
-print("ACQUIRED" if ok else "BUSY", flush=True)
+print("ACQUIRED" if ok else "BUSY", os.getpid(), flush=True)
 if ok:
     time.sleep(float(sys.argv[2]))
     lock.release()
@@ -252,21 +252,22 @@ def test_f_two_processes_compete_for_antigravity_lock(isolate_provider_db, tmp_p
 
     child = subprocess.Popen([sys.executable, str(script), str(lock_path), "3", root],
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
-    first_line = child.stdout.readline().strip()
-    assert first_line == "ACQUIRED"
+    # On Windows child.pid can belong to the venv launcher, not the Python holding the lock.
+    state, holder_pid = child.stdout.readline().split()
+    assert state == "ACQUIRED"
 
     # this process (second contender) must NOT get the lock while the child holds it
     mine = FileLock(lock_path, note="parent")
     assert mine.try_acquire() is False
     owner = mine.read_owner()
-    assert owner and owner["pid"] == child.pid
+    assert owner and owner["pid"] == int(holder_pid)
 
     # maker surfaces MAKER_BUSY instead of touching the global settings file
     from agents.antigravity_maker import AntigravityMaker
     b = AntigravityMaker(executable=sys.executable)
     res = b.run(OrderSchema(goal="g", allowed_paths=["src/"]), str(tmp_path))
     assert res.status == "FAILED" and res.error.startswith("MAKER_BUSY")
-    assert str(child.pid) in res.error
+    assert holder_pid in res.error
 
     out, _ = child.communicate(timeout=15)
     assert "RELEASED" in out

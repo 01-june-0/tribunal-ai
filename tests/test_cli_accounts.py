@@ -148,9 +148,17 @@ def test_a_script_is_never_written_through_a_link(tmp_path, monkeypatch):
     path = acc._write_script("claude-login.command", "#!/bin/sh\n")
     assert path.read_text() == "#!/bin/sh\n" and (os.name == "nt" or (path.stat().st_mode & 0o777) == 0o700)   # Windows has no mode bits
     victim = tmp_path / "victim.txt"; victim.write_text("keep")
-    path.unlink(); path.symlink_to(victim)
+    path.unlink()
+    try:
+        path.symlink_to(victim)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        # Without Windows Developer Mode, still exercise replacement through a linked file.
+        os.link(victim, path)
     acc._write_script("claude-login.command", "#!/bin/sh\necho hi\n")
     assert victim.read_text() == "keep" and not path.is_symlink()
+    assert path.read_text() == "#!/bin/sh\necho hi\n" and not path.samefile(victim)
 
 
 def test_tests_never_ask_a_real_cli():
